@@ -1,5 +1,6 @@
 if status is-interactive
-    set -g fish_greeting ""
+    set -gx fish_greeting ""
+    set -gx VIRTUAL_ENV_DISABLE_PROMPT 1
 
     # ── Fastfetch
     fastfetch
@@ -253,8 +254,18 @@ if status is-interactive
 
         # 7. INPUT AREA
         echo ""
+        set -l lock_tag ""
+        if set -q __command_locked; and test "$__command_locked" = true
+            set lock_tag (set_color red --bold)"[󰌾 LOCKED] "(set_color normal)
+        end
+
+        set -l venv_tag ""
+        if set -q VIRTUAL_ENV
+            set venv_tag (set_color bryellow)"("(basename "$VIRTUAL_ENV")") "(set_color normal)
+        end
+
         set input_arrow (set_color 7577f5 --bold)
-        echo -n ╰$input_arrow"﴿ "$reset
+        echo -n ╰$input_arrow"﴿ "$reset$lock_tag$venv_tag
     end
 
     # ── Right Prompt
@@ -281,6 +292,11 @@ function env-export
         set -l value (string split -m1 '=' $line)[2]
         set -gx $key $value
     end
+end
+
+# ── Terminal Browser ──
+function awiki
+    w3m "https://wiki.archlinux.org/index.php?search="(string join '+' $argv)
 end
 
 # ── Aliases

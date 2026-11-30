@@ -30,7 +30,7 @@ initialize_script() {
 open_script() {
     if $1; then
         logger "INFO" "Opening file..."
-        vim "$2"
+        micro "$2"
     fi
 }
 

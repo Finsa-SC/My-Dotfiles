@@ -9,6 +9,50 @@ if status is-interactive
     command -v direnv &>/dev/null && direnv hook fish | source
     command -v zoxide &>/dev/null && zoxide init fish --cmd cd | source
 
+    # ── Automatic Python Virtual Environment
+    
+    function __auto_venv --on-variable PWD
+        set -l candidate ""
+    
+        # Detect venv in current directory only
+        for name in .venv venv env
+            if test -f "$PWD/$name/bin/activate.fish"
+                set candidate "$PWD/$name"
+                break
+            end
+        end
+    
+        # Same environment
+        if test -n "$candidate"
+            if set -q __AUTO_VENV_ROOT
+                test "$candidate" = "$__AUTO_VENV_ROOT"; and return
+            end
+        end
+    
+        # Deactivate previous environment
+        if set -q __AUTO_VENV_ROOT
+            if functions -q deactivate
+                deactivate
+            end
+    
+            set -e __AUTO_VENV_ROOT
+        end
+    
+        # Activate new environment
+        if test -n "$candidate"
+            source "$candidate/bin/activate.fish"
+            set -g __AUTO_VENV_ROOT "$candidate"
+        end
+    end
+    
+    # Adopt existing environment if present
+    if set -q VIRTUAL_ENV
+        set -g __AUTO_VENV_ROOT "$VIRTUAL_ENV"
+    end
+    
+    # Initial detection
+    __auto_venv
+
     # ── Better ls
     alias ls='eza --icons --group-directories-first -1'
 

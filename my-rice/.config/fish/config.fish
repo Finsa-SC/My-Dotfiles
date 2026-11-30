@@ -13,26 +13,36 @@ if status is-interactive
     
     function __auto_venv --on-variable PWD
         set -l candidate ""
+        set -l dir "$PWD"
     
-        # Detect venv in current directory only
-        for name in .venv venv env
-            if test -f "$PWD/$name/bin/activate.fish"
-                set candidate "$PWD/$name"
-                break
+        # Find nearest virtual environment
+        while true
+            for name in .venv venv env
+                if test -f "$dir/$name/bin/activate.fish"
+                    set candidate "$dir/$name"
+                    break
+                end
             end
+    
+            test -n "$candidate"; and break
+    
+            set -l parent (dirname "$dir")
+            test "$parent" = "$dir"; and break
+    
+            set dir "$parent"
         end
     
-        # Same environment
-        if test -n "$candidate"
-            if set -q __AUTO_VENV_ROOT
-                test "$candidate" = "$__AUTO_VENV_ROOT"; and return
-            end
-        end
-    
-        # Deactivate previous environment
+        # Same environment: keep active
         if set -q __AUTO_VENV_ROOT
-            if functions -q deactivate
-                deactivate
+            if test "$candidate" = "$__AUTO_VENV_ROOT"
+                return
+            end
+    
+            # Deactivate previous environment
+            if set -q VIRTUAL_ENV
+                if test "$VIRTUAL_ENV" = "$__AUTO_VENV_ROOT"
+                    deactivate
+                end
             end
     
             set -e __AUTO_VENV_ROOT
@@ -45,7 +55,7 @@ if status is-interactive
         end
     end
     
-    # Adopt existing environment if present
+    # Adopt existing environment
     if set -q VIRTUAL_ENV
         set -g __AUTO_VENV_ROOT "$VIRTUAL_ENV"
     end

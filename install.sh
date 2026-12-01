@@ -463,24 +463,33 @@ link_hypr() {
     success "hypr ${DIM}→ ~/.config/hypr-custom${RESET}"
 }
 
-# ── Setup sandbox container image
+# ── Setup sandbox container images
 setup_sandbox_image() {
-    section "Setting up sandbox image"
+    section "Setting up sandbox images"
 
     if ! command -v podman &>/dev/null; then
-        warn "podman not found, skipping sandbox image build"
+        warn "podman not found, skipping sandbox image builds"
         return
     fi
 
-    local containerfile="$DOTFILES/containers/Containerfile"
-    if [ ! -f "$containerfile" ]; then
-        warn "Containerfile not found at $containerfile, skipping"
-        return
-    fi
+    local containers_dir="$DOTFILES/containers"
 
-    info "Building kali-fish image (this may take a while)..."
-    podman build -t kali-fish "$DOTFILES/containers/"
-    success "kali-fish image built"
+    for variant in arch debian; do
+        local containerfile="$containers_dir/Containerfile-$variant"
+        local image="localhost/${variant}-fish"
+
+        if [ ! -f "$containerfile" ]; then
+            warn "$containerfile not found, skipping $variant image"
+            continue
+        fi
+
+        info "Building $image..."
+        if podman build -t "$image" -f "$containerfile" "$containers_dir"; then
+            success "$image built"
+        else
+            warn "Failed to build $image"
+        fi
+    done
 }
 
 # ── Main

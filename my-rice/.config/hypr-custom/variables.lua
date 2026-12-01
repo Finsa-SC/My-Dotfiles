@@ -91,4 +91,5 @@ _G.kbColorPicker     = _G.mainMod .. " + SHIFT + P "
 _G.kbTextExtractor   = _G.mainMod .. " + SHIFT + T "
 
 -- Keybinds: Security
-_G.kbSandboxTerminal = _G.mainMod .. " + SHIFT + Return"
+_G.kbDebianSandbox = _G.mainMod .. " + SHIFT + Return"
+_G.kbArchSandbox   = _G.mainMod .. " + T"

@@ -1,6 +1,6 @@
 FROM ghcr.io/astral-sh/uv:latest AS uv_source
 
-FROM docker.io/kalilinux/kali-rolling
+FROM docker.io/library/debian:stable-slim
 
 COPY --from=uv_source /uv /usr/local/bin/uv
 
@@ -15,4 +15,7 @@ RUN apt-get update && apt-get install -y \
     hostname \
     passwd \
     util-linux \
+    fastfetch \
+    btop \
+    micro \
     && apt-get clean && rm -rf /var/lib/apt/lists/*

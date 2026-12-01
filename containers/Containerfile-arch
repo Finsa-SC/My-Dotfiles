@@ -1,0 +1,21 @@
+FROM ghcr.io/astral-sh/uv:latest AS uv_source
+
+FROM docker.io/library/archlinux:latest
+
+COPY --from=uv_source /uv /usr/local/bin/uv
+
+RUN pacman -Syu --noconfirm \
+    fish \
+    git \
+    curl \
+    nano \
+    wget \
+    sudo \
+    procps-ng \
+    inetutils \
+    shadow \
+    util-linux \
+    fastfetch \
+    btop \
+    micro \
+ && pacman -Scc --noconfirm

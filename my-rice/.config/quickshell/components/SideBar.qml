@@ -99,7 +99,7 @@ PanelWindow {
     }
 
     Rectangle {
-        id: pentestPill
+        id: environmentPill
         anchors {
             top: wsPill.bottom
             horizontalCenter: parent.horizontalCenter
@@ -124,12 +124,12 @@ PanelWindow {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: togglePentest.running = !togglePentest.running
+            onClicked: toggleEnvironment.running = !toggleEnvironment.running
         }
 
         Process {
-            id: togglePentest
-            command: ["bash", "-c", "qs ipc call pentest toggle"]
+            id: toggleEnvironment
+            command: ["bash", "-c", "qs ipc call environment toggle"]
             running: false
         }
     }
@@ -137,7 +137,7 @@ PanelWindow {
     // ─── Clock pill ───
     Rectangle {
         anchors {
-            top: pentestPill.bottom
+            top: environmentPill.bottom
             horizontalCenter: parent.horizontalCenter
         }
         anchors.topMargin: 8

@@ -153,20 +153,26 @@ ShellRoot {
         }
     }
 
-    Loader {
-        id: pentestLoader
-        active: root.mode === "full"
-        sourceComponent: Component {
-            PentestPanel {}
-        }
-    }
-
-    IpcHandler {
-        target: "pentest"
-        function toggle(): void {
-            if (!pentestLoader.item) return
-            if (pentestLoader.item._open) pentestLoader.item.close()
-            else pentestLoader.item.open()
-        }
-    }
+		
+		Loader {
+		    id: environmentLoader
+		    active: root.mode === "full"
+		
+		    sourceComponent: Component {
+		        EnvironmentPanel {}
+		    }
+		}
+		
+		IpcHandler {
+		    target: "environment"
+		
+		    function toggle(): void {
+		        if (!environmentLoader.item) return
+		
+		        if (environmentLoader.item._open)
+		            environmentLoader.item.close()
+		        else
+		            environmentLoader.item.open()
+		    }
+		}
 }

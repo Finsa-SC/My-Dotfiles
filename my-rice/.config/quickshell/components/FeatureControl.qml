@@ -1,5 +1,7 @@
+
 import Quickshell
 import QtQuick
+import QtQuick.Controls
 import "../theme"
 
 PopupWindow {
@@ -17,7 +19,8 @@ PopupWindow {
     anchor.rect.y: root.anchorY
 
     implicitWidth: 230
-    implicitHeight: 320
+    implicitHeight: Math.min(contentColumn.implicitHeight + 24, 420)
+
     color: "transparent"
 
     property var features: [
@@ -27,7 +30,8 @@ PopupWindow {
         { key: "process", label: "Process Panel" },
         { key: "environment", label: "Environment" },
         { key: "expand", label: "Expand Panel" },
-        { key: "splash", label: "Splash Screen" }
+        { key: "splash", label: "Splash Screen" },
+        { key: "processTriggerEffects", label: "Process Trigger Effects" }
     ]
 
     Rectangle {
@@ -38,6 +42,8 @@ PopupWindow {
         border.width: 1
 
         Column {
+            id: contentColumn
+
             anchors.fill: parent
             anchors.margins: 12
             spacing: 10
@@ -54,7 +60,6 @@ PopupWindow {
                     font.bold: true
                     color: Colors.textPrimary
                 }
-
             }
 
             Rectangle {
@@ -63,62 +68,100 @@ PopupWindow {
                 color: Colors.panelBorder
             }
 
-            Repeater {
-                model: root.features
+            ScrollView {
+                id: featureScroll
 
-                delegate: Row {
-                    id: featureRow
-                    width: parent.width
-                    height: 25
-                    spacing: 8
+                width: parent.width
+                height: Math.min(
+                    featureList.implicitHeight,
+                    350
+                )
 
-                    property string featureKey: modelData.key
-                    property string featureLabel: modelData.label
-                    property bool enabledFeature: root.featureStates
-                        && root.featureStates[featureKey] === true
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
-                    Text {
-                        width: 155
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: featureRow.featureLabel
-                        font.pixelSize: 12
-                        color: Colors.textPrimary
-                    }
+                Column {
+                    id: featureList
 
-                    Rectangle {
-                        id: toggleTrack
-                        width: 34
-                        height: 19
-                        radius: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: featureRow.enabledFeature ? Colors.wsActive : Colors.wsBg
-                        border.color: Colors.panelBorder
-                        border.width: 1
+                    width: featureScroll.availableWidth
+                    spacing: 10
 
-                        Behavior on color {
-                            ColorAnimation { duration: 150 }
-                        }
+                    Repeater {
+                        model: root.features
 
-                        Rectangle {
-                            width: 13
-                            height: 13
-                            radius: 7
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: featureRow.enabledFeature ? parent.width - width - 3 : 3
-                            color: Colors.textPrimary
+                        delegate: Row {
+                            id: featureRow
 
-                            Behavior on x {
-                                NumberAnimation { duration: 150 }
+                            width: featureList.width
+                            height: 25
+                            spacing: 8
+
+                            property string featureKey: modelData.key
+                            property string featureLabel: modelData.label
+
+                            property bool enabledFeature:
+                                root.featureStates
+                                && root.featureStates[featureKey] === true
+
+                            Text {
+                                width: parent.width - 42
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                text: featureRow.featureLabel
+                                font.pixelSize: 12
+                                color: Colors.textPrimary
+                                elide: Text.ElideRight
                             }
-                        }
 
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.featureToggled(
-                                featureRow.featureKey,
-                                !featureRow.enabledFeature
-                            )
+                            Rectangle {
+                                id: toggleTrack
+
+                                width: 34
+                                height: 19
+                                radius: 10
+
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                color: featureRow.enabledFeature
+                                    ? Colors.wsActive
+                                    : Colors.wsBg
+
+                                border.color: Colors.panelBorder
+                                border.width: 1
+
+                                Behavior on color {
+                                    ColorAnimation { duration: 150 }
+                                }
+
+                                Rectangle {
+                                    width: 13
+                                    height: 13
+                                    radius: 7
+
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    x: featureRow.enabledFeature
+                                        ? parent.width - width - 3
+                                        : 3
+
+                                    color: Colors.textPrimary
+
+                                    Behavior on x {
+                                        NumberAnimation { duration: 150 }
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+
+                                    onClicked: root.featureToggled(
+                                        featureRow.featureKey,
+                                        !featureRow.enabledFeature
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -13,6 +13,7 @@ PanelWindow {
     // State is owned by shell.qml. SideBar only displays it and emits changes.
     property var featureStates: ({})
     property bool configLoaded: false
+
     signal featureToggled(string key, bool enabled)
 
     anchors {

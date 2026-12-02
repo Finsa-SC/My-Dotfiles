@@ -20,7 +20,7 @@ ShellRoot {
     property bool environmentEnabled: true
     property bool expandEnabled: true
     property bool splashEnabled: true
-
+    property bool processTriggerEffectsEnabled: true
     property bool panelExpanded: false
 
     // ─────────────────────────────────────
@@ -43,7 +43,8 @@ ShellRoot {
                     'process=true' \
                     'environment=true' \
                     'expand=true' \
-                    'splash=true'
+                    'splash=true' \
+                    'processTriggerEffects=true'
             fi
 
             echo '__CONFIG_LOADED__'
@@ -94,6 +95,10 @@ ShellRoot {
                     case "splash":
                         root.splashEnabled = value
                         break
+
+                    case "processTriggerEffects":
+                        root.processTriggerEffectsEnabled = value
+                        break
                 }
             }
         }
@@ -118,6 +123,7 @@ ShellRoot {
                     "environment=$5" \
                     "expand=$6" \
                     "splash=$7" \
+                    "processTriggerEffects=$8" \
                     > "$HOME/.config/quickshell/features.conf"
             `,
             "bash",
@@ -127,7 +133,8 @@ ShellRoot {
             root.processEnabled ? "true" : "false",
             root.environmentEnabled ? "true" : "false",
             root.expandEnabled ? "true" : "false",
-            root.splashEnabled ? "true" : "false"
+            root.splashEnabled ? "true" : "false",
+            root.processTriggerEffectsEnabled ? "true" : "false"
         ]
 
         running: false
@@ -178,6 +185,10 @@ ShellRoot {
 
             case "splash":
                 root.splashEnabled = enabled
+                break
+
+            case "processTriggerEffects":
+                root.processTriggerEffectsEnabled = enabled
                 break
 
             default:
@@ -231,7 +242,8 @@ ShellRoot {
             process: root.processEnabled,
             environment: root.environmentEnabled,
             expand: root.expandEnabled,
-            splash: root.splashEnabled
+            splash: root.splashEnabled,
+            processTriggerEffects: root.processTriggerEffectsEnabled
         })
 
         onFeatureToggled: (key, enabled) => {
@@ -434,6 +446,8 @@ ShellRoot {
 
     ProcessTrigger {
         visible: root.configLoaded && root.processEnabled
+
+        effectsEnabled: root.processTriggerEffectsEnabled
 
         dashOpen: processPanelLoader.item
             ? processPanelLoader.item._open

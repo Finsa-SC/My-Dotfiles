@@ -12,7 +12,7 @@ PopupWindow {
     anchor.rect.x: (Quickshell.screens[0].width / 2) - (implicitWidth / 2)
     anchor.rect.y: (Quickshell.screens[0].height / 2) - (implicitHeight / 2)
 
-    implicitWidth: 420
+    implicitWidth: 496
     implicitHeight: 120
     visible: false
     color: "transparent"
@@ -233,6 +233,46 @@ PopupWindow {
                         onClicked: {
                             powerMenu.visible = false
                             Quickshell.execDetached(["/bin/bash", Quickshell.env("HOME") + "/.config/scripts/lock.sh"])
+                        }
+                    }
+                }
+
+                // Hibernate
+                Rectangle {
+                    width: 64; height: 64
+                    radius: 14
+                    color: hibernateHover.containsMouse ? Qt.rgba(0.2,0.8,0.8,0.4) : Qt.rgba(1,1,1,0.05)
+                    border.color: hibernateHover.containsMouse ? Qt.rgba(0.2,0.8,0.8,0.8) : Colors.panelBorder
+                    border.width: 1
+                    Behavior on color { ColorAnimation { duration: 150 } }
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "❄"
+                            font.pixelSize: 22
+                            color: hibernateHover.containsMouse ? "#ffffff" : Qt.rgba(1,1,1,0.3)
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "Hibernate"
+                            font.pixelSize: 9
+                            color: hibernateHover.containsMouse ? "#ffffff" : Qt.rgba(1,1,1,0.3)
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                        }
+                    }
+
+                    MouseArea {
+                        id: hibernateHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            powerMenu.visible = false
+                            Quickshell.execDetached(["systemctl", "hibernate"])
                         }
                     }
                 }

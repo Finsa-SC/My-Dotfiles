@@ -10,6 +10,12 @@ import "../components"
 PanelWindow {
     id: sideBar
 
+    // State is owned by shell.qml. SideBar only displays it and emits changes.
+    property var featureStates: ({})
+    property bool configLoaded: false
+
+    signal featureToggled(string key, bool enabled)
+
     anchors {
         top: true
         left: true
@@ -116,15 +122,16 @@ PanelWindow {
             anchors.centerIn: parent
             text: "⚘"
             font.pixelSize: 24
-            color: modePill.currentMode === "full" ? "#e05c5c" : '#936d6d'
+            color: sideBar.featureStates.environment === true ? "#e05c5c" : "#936d6d"
         }
-        opacity: modePill.currentMode === "full" ? 1.0 : 0.5
+        opacity: sideBar.featureStates.environment === true ? 1.0 : 0.5
         Behavior on opacity { NumberAnimation { duration: 300 } }
 
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: toggleEnvironment.running = !toggleEnvironment.running
+            enabled: sideBar.configLoaded && sideBar.featureStates.environment === true
+            onClicked: toggleEnvironment.running = true
         }
 
         Process {
@@ -177,81 +184,49 @@ PanelWindow {
         }
     }
 
-    // ─── Mode pill ───
+    // ─── Feature control button ───
     Rectangle {
-        id: modePill
+        id: featureButton
+
         anchors {
             bottom: batteryPill.top
-            bottomMargin: 8
             horizontalCenter: parent.horizontalCenter
         }
-        anchors.topMargin: 8
-        width: 38; height: 38
+        anchors.bottomMargin: 8
+
+        width: 38
+        height: 38
         radius: 12
         color: Colors.panelBg
         border.color: Colors.panelBorder
         border.width: 1
-
-        property string currentMode: "full"
-        property bool simple: modePill.currentMode === "minimal"
-
-        Process {
-            id: readModeProc
-            command: ["bash", "-c", "cat $HOME/.cache/qs-mode 2>/dev/null || echo full"]
-            running: true
-            stdout: SplitParser {
-                onRead: data => {
-                    let m = data.trim()
-                    if (m === "full" || m === "basic" || m === "minimal")
-                        modePill.currentMode = m
-                }
-            }
-        }
-
-        Timer {
-            interval: 1000; running: true; repeat: true
-            onTriggered: {
-                readModeProc.running = false
-                readModeProc.running = true
-            }
-        }
+        opacity: sideBar.configLoaded ? 1.0 : 0.45
 
         Text {
             anchors.centerIn: parent
-            text: modePill.currentMode === "full" ? "◆"
-                : modePill.currentMode === "basic" ? "❖"
-                : "◇"
-            font.pixelSize: 16
-            color: modePill.currentMode === "full" ? "#8aadf4"
-                : modePill.currentMode === "basic" ? "#eed49f"
-                : "#6e738d"
+            text: "⚙"
+            font.pixelSize: 19
+            color: Colors.textPrimary
         }
 
         MouseArea {
             anchors.fill: parent
+            enabled: sideBar.configLoaded
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                var next = modePill.currentMode === "minimal" ? "basic"
-                    : modePill.currentMode === "basic" ? "full"
-                    : "minimal"
-                modeSetProc.command = ["bash", "-c",
-                    "qs ipc -p $HOME/.config/quickshell call mode set " + next
-                ]
-                modeSetProc.running = false
-                modeSetProc.running = true
-            }
+            onClicked: featureControl.visible = !featureControl.visible
         }
+    }
 
-        Process {
-            id: modeSetProc
-            command: ["bash", "-c", "echo noop"]
-            running: false
-            onRunningChanged: {
-                if (!running) {
-                    readModeProc.running = false
-                    readModeProc.running = true
-                }
-            }
+    FeatureControl {
+        id: featureControl
+
+        anchorWindow: sideBar
+        anchorX: sideBar.width + 8
+        anchorY: featureButton.y
+        featureStates: sideBar.featureStates
+
+        onFeatureToggled: (key, enabled) => {
+            sideBar.featureToggled(key, enabled)
         }
     }
 
@@ -274,7 +249,7 @@ PanelWindow {
         property bool initialLoad: true
         property bool isCharging: false
         property color surgeColor: '#90f4ff'
-        property bool simple: modePill.currentMode === "minimal"
+        property bool simple: false
 
         property bool triggerLightning: false
         Timer {
@@ -401,7 +376,7 @@ PanelWindow {
                     // Wafe extra: charging surge
                     if (batteryPill.isCharging) {
                         var surgeY = height - (fillHeight * batteryPill.chargeProgress)
-                        
+
                         ctx.beginPath()
                         ctx.moveTo(0, height)
                         ctx.lineTo(0, surgeY + (amp * 1.5) * Math.sin(batteryPill.waveOffset * 2))
@@ -411,7 +386,7 @@ PanelWindow {
                         }
                         ctx.lineTo(width, height)
                         ctx.closePath()
-                        
+
                         var fadeFactor = 0.4 * (1.0 - batteryPill.chargeProgress)
                         ctx.fillStyle = Qt.rgba(batteryPill.surgeColor.r, batteryPill.surgeColor.g, batteryPill.surgeColor.b, fadeFactor)
                         ctx.fill()
@@ -419,24 +394,24 @@ PanelWindow {
 
                     if (batteryPill.isCharging && batteryPill.triggerLightning) {
                         ctx.save()
-                        
+
                         var curY = 0
                         var curX = (width / 2) + (Math.random() * 10 - 5)
                         var targetY = height
-                        
+
                         ctx.beginPath()
                         ctx.moveTo(curX, curY)
-                        
+
                         while (curY < targetY) {
                             curY += Math.random() * 12 + 6 // Jarak lompatan vertikal patahan petir
                             if (curY > targetY) curY = targetY
-                        
+
                             var glitchFactor = (Math.random() > 0.85) ? 14 : 5
                             curX += (Math.random() * (glitchFactor * 2) - glitchFactor)
-                        
+
                             if (curX < 4) curX = 4
                             if (curX > width - 4) curX = width - 4
-                            
+
                             ctx.lineTo(curX, curY)
                         }
 
@@ -450,7 +425,7 @@ PanelWindow {
                         ctx.lineWidth = 1.2
                         ctx.strokeStyle = "#ffffff"
                         ctx.stroke()
-                        
+
                         ctx.restore()
                     }
                 }
@@ -465,10 +440,6 @@ PanelWindow {
             Connections {
                 target: sideBar
                 function onBatteryLevelChanged() { waveCanvas.requestPaint() }
-            }
-            Connections {
-                target: modePill
-                function onCurrentModeChanged() { waveCanvas.requestPaint() }
             }
         }
 

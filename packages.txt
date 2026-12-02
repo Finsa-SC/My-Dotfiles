@@ -107,6 +107,6 @@ yay zen-browser-bin
 yay brave-bin
 
 # ── Optional
-#pacman steam
-#aur python310
-#pacman uv
+pacman steam
+pacman uv
+pacman obs

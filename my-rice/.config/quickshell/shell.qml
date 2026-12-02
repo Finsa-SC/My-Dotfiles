@@ -1,3 +1,4 @@
+
 import Quickshell
 import Quickshell.Io
 import QtQuick
@@ -5,174 +6,494 @@ import "./components"
 
 ShellRoot {
     id: root
-    property string mode: "full"
+
+    // ─────────────────────────────────────
+    // Feature states
+    // ─────────────────────────────────────
+
+    property bool configLoaded: false
+
+    property bool cockpitEnabled: true
+    property bool notificationsEnabled: true
+    property bool drawerEnabled: true
+    property bool processEnabled: true
+    property bool environmentEnabled: true
+    property bool expandEnabled: true
+    property bool splashEnabled: true
+
     property bool panelExpanded: false
 
-    SplashScreen {}
+    // ─────────────────────────────────────
+    // Load configuration
+    // ─────────────────────────────────────
 
     Process {
-        id: readMode
-        command: ["bash", "-c", "cat $HOME/.cache/qs-mode 2>/dev/null || echo full"]
+        id: loadFeatures
+
+        command: ["bash", "-c", `
+            CONFIG="$HOME/.config/quickshell/features.conf"
+
+            if [ -f "$CONFIG" ]; then
+                cat "$CONFIG"
+            else
+                printf '%s\\n' \
+                    'cockpit=true' \
+                    'notifications=true' \
+                    'drawer=true' \
+                    'process=true' \
+                    'environment=true' \
+                    'expand=true' \
+                    'splash=true'
+            fi
+
+            echo '__CONFIG_LOADED__'
+        `]
+
         running: true
+
         stdout: SplitParser {
             onRead: data => {
-                let m = data.trim()
-                if (m === "full" || m === "basic" || m === "minimal")
-                    root.mode = m
+                let line = data.trim()
+
+                if (line === "__CONFIG_LOADED__") {
+                    root.configLoaded = true
+                    return
+                }
+
+                let parts = line.split("=")
+                if (parts.length !== 2) return
+
+                let key = parts[0]
+                let value = parts[1] === "true"
+
+                switch (key) {
+                    case "cockpit":
+                        root.cockpitEnabled = value
+                        break
+
+                    case "notifications":
+                        root.notificationsEnabled = value
+                        break
+
+                    case "drawer":
+                        root.drawerEnabled = value
+                        break
+
+                    case "process":
+                        root.processEnabled = value
+                        break
+
+                    case "environment":
+                        root.environmentEnabled = value
+                        break
+
+                    case "expand":
+                        root.expandEnabled = value
+                        break
+
+                    case "splash":
+                        root.splashEnabled = value
+                        break
+                }
             }
         }
     }
 
-    IpcHandler {
-        target: "mode"
-        function set(m: string): void {
-            if (m !== "full" && m !== "basic" && m !== "minimal") return
-            root.mode = m
-            root.panelExpanded = false
-            sliderPanel.isHovered = false
-            hoverResetTimer.stop()
-            saveModeProc.command = ["bash", "-c", "echo '" + m + "' > $HOME/.cache/qs-mode"]
-            saveModeProc.running = false
-            saveModeProc.running = true
+    // ─────────────────────────────────────
+    // Save configuration
+    // ─────────────────────────────────────
+
+    Process {
+        id: saveFeatures
+
+        command: [
+            "bash", "-c", `
+                mkdir -p "$HOME/.config/quickshell"
+
+                printf '%s\\n' \
+                    "cockpit=$1" \
+                    "notifications=$2" \
+                    "drawer=$3" \
+                    "process=$4" \
+                    "environment=$5" \
+                    "expand=$6" \
+                    "splash=$7" \
+                    > "$HOME/.config/quickshell/features.conf"
+            `,
+            "bash",
+            root.cockpitEnabled ? "true" : "false",
+            root.notificationsEnabled ? "true" : "false",
+            root.drawerEnabled ? "true" : "false",
+            root.processEnabled ? "true" : "false",
+            root.environmentEnabled ? "true" : "false",
+            root.expandEnabled ? "true" : "false",
+            root.splashEnabled ? "true" : "false"
+        ]
+
+        running: false
+    }
+
+    // ─────────────────────────────────────
+    // Update feature state
+    // ─────────────────────────────────────
+
+    function setFeature(name: string, enabled: bool): void {
+        switch (name) {
+            case "cockpit":
+                root.cockpitEnabled = enabled
+                break
+
+            case "notifications":
+                root.notificationsEnabled = enabled
+                break
+
+            case "drawer":
+                root.drawerEnabled = enabled
+                if (!enabled && drawerLoader.item && drawerLoader.item.isOpen)
+                    drawerLoader.item.close()
+                break
+
+            case "process":
+                root.processEnabled = enabled
+                if (!enabled && processPanelLoader.item && processPanelLoader.item._open)
+                    processPanelLoader.item.close()
+                break
+
+            case "environment":
+                root.environmentEnabled = enabled
+                if (!enabled && environmentLoader.item && environmentLoader.item._open)
+                    environmentLoader.item.close()
+                break
+
+            case "expand":
+                root.expandEnabled = enabled
+                if (!enabled) {
+                    root.panelExpanded = false
+                    sliderPanel.isHovered = false
+                    hoverResetTimer.stop()
+                    if (expandLoader.item)
+                        expandLoader.item.isExpanded = false
+                }
+                break
+
+            case "splash":
+                root.splashEnabled = enabled
+                break
+
+            default:
+                return
+        }
+
+        // Debounce writes so rapid toggles are saved together.
+        saveFeaturesTimer.restart()
+    }
+
+    Timer {
+        id: saveFeaturesTimer
+        interval: 150
+        repeat: false
+        onTriggered: {
+            saveFeatures.running = false
+            saveFeatures.running = true
         }
     }
 
-    Process { id: saveModeProc; command: ["bash", "-c", "echo noop"]; running: false }
+    IpcHandler {
+        target: "features"
 
-    SideBar {}
-    WallpaperPicker { id: wallpaperPicker }
+        function set(name: string, enabled: bool): void {
+            root.setFeature(name, enabled)
+        }
+    }
+
+    // ─────────────────────────────────────
+    // Splash screen
+    // ─────────────────────────────────────
+
+    Loader {
+        active: root.configLoaded && root.splashEnabled
+
+        sourceComponent: Component {
+            SplashScreen {}
+        }
+    }
+
+    // ─────────────────────────────────────
+    // Sidebar
+    // ─────────────────────────────────────
+
+    SideBar {
+        configLoaded: root.configLoaded
+        featureStates: ({
+            cockpit: root.cockpitEnabled,
+            notifications: root.notificationsEnabled,
+            drawer: root.drawerEnabled,
+            process: root.processEnabled,
+            environment: root.environmentEnabled,
+            expand: root.expandEnabled,
+            splash: root.splashEnabled
+        })
+
+        onFeatureToggled: (key, enabled) => {
+            root.setFeature(key, enabled)
+        }
+    }
+
+    // ─────────────────────────────────────
+    // Wallpaper picker
+    // ─────────────────────────────────────
+
+    WallpaperPicker {
+        id: wallpaperPicker
+    }
+
     IpcHandler {
         target: "wallpaper"
+
         function toggle(): void {
-            if (wallpaperPicker.visible) wallpaperPicker.close()
-            else wallpaperPicker.open()
+            if (wallpaperPicker.visible)
+                wallpaperPicker.close()
+            else
+                wallpaperPicker.open()
         }
     }
+
+    // ─────────────────────────────────────
+    // Slider panel
+    // ─────────────────────────────────────
 
     SliderPanel {
         id: sliderPanel
+
         panelExpanded: root.panelExpanded
-        expandEnabled: root.mode !== "minimal"
-        simple: root.mode === "minimal"
+        expandEnabled: root.expandEnabled
+        simple: false
+
         onExpandRequested: {
             root.panelExpanded = true
-            if (expandLoader.item) expandLoader.item.isExpanded = true
+
+            if (expandLoader.item)
+                expandLoader.item.isExpanded = true
         }
+
         onCollapseRequested: {
             root.panelExpanded = false
-            if (expandLoader.item) expandLoader.item.isExpanded = false
+
+            if (expandLoader.item)
+                expandLoader.item.isExpanded = false
         }
     }
+
     HoverZone {
         onTriggered: {
             sliderPanel.isHovered = true
             hoverResetTimer.restart()
         }
     }
+
     Timer {
         id: hoverResetTimer
+
         interval: 2000
         repeat: false
+
         onTriggered: sliderPanel.isHovered = false
     }
 
-    AppDrawer { id: drawer }
-    Loader {
-        active: root.mode !== "minimal"
-        sourceComponent: Component {
-            NotificationPopup {}
-        }
-    }
+    // ─────────────────────────────────────
+    // Expand panel
+    // ─────────────────────────────────────
+
     Loader {
         id: expandLoader
-        active: root.mode !== "minimal"
+
+        active: root.configLoaded && root.expandEnabled
+
         sourceComponent: Component {
-            ExpandPanel { id: expandPanel }
+            ExpandPanel {
+                id: expandPanel
+            }
+        }
+    }
+
+    // ─────────────────────────────────────
+    // App drawer
+    // ─────────────────────────────────────
+
+    Loader {
+        id: drawerLoader
+
+        active: root.configLoaded && root.drawerEnabled
+
+        sourceComponent: Component {
+            AppDrawer {
+                id: drawer
+            }
         }
     }
 
     IpcHandler {
         target: "drawer"
+
         function toggle(): void {
-            if (root.mode === "minimal") return
-            if (drawer.isOpen) drawer.close()
-            else drawer.open()
+            if (!root.drawerEnabled) return
+            if (!drawerLoader.item) return
+
+            if (drawerLoader.item.isOpen)
+                drawerLoader.item.close()
+            else
+                drawerLoader.item.open()
         }
     }
+
+    // ─────────────────────────────────────
+    // Notifications
+    // ─────────────────────────────────────
+
+    Loader {
+        active: root.configLoaded && root.notificationsEnabled
+
+        sourceComponent: Component {
+            NotificationPopup {}
+        }
+    }
+
+    // ─────────────────────────────────────
+    // Cockpit dashboard
+    // ─────────────────────────────────────
+
     Loader {
         id: cockpitLoader
-        active: root.mode === "full"
+
+        active: root.configLoaded && root.cockpitEnabled
+
         sourceComponent: Component {
-            CockpitDash { id: cockpit }
+            CockpitDash {
+                id: cockpit
+            }
         }
     }
 
     CockpitTrigger {
-        visible: root.mode === "full"
-        dashOpen: cockpitLoader.item ? cockpitLoader.item._open : false
+        visible: root.configLoaded && root.cockpitEnabled
+
+        dashOpen: cockpitLoader.item
+            ? cockpitLoader.item._open
+            : false
+
         dashOffset: cockpitLoader.item && cockpitLoader.item._open
-            ? cockpitLoader.item.panelHeight + cockpitLoader.item.tabHeight : 0
-        onOpenRequested: if (cockpitLoader.item) cockpitLoader.item.open()
-        onCloseRequested: if (cockpitLoader.item) cockpitLoader.item.close()
-    }
+            ? cockpitLoader.item.panelHeight
+                + cockpitLoader.item.tabHeight
+            : 0
 
-    ClipboardHistory { id: clipboard }
+        onOpenRequested: {
+            if (cockpitLoader.item)
+                cockpitLoader.item.open()
+        }
 
-    IpcHandler {
-        target: "clipboard"
-        function toggle(): void {
-            if (clipboard.visible) clipboard.close()
-            else clipboard.open()
+        onCloseRequested: {
+            if (cockpitLoader.item)
+                cockpitLoader.item.close()
         }
     }
 
+    // ─────────────────────────────────────
+    // Clipboard history
+    // ─────────────────────────────────────
+
+    ClipboardHistory {
+        id: clipboard
+    }
+
+    IpcHandler {
+        target: "clipboard"
+
+        function toggle(): void {
+            if (clipboard.visible)
+                clipboard.close()
+            else
+                clipboard.open()
+        }
+    }
+
+    // ─────────────────────────────────────
+    // Process panel
+    // ─────────────────────────────────────
+
     Loader {
         id: processPanelLoader
-        active: root.mode !== "minimal"
+
+        active: root.configLoaded && root.processEnabled
+
         sourceComponent: Component {
-            ProcessPanel { id: processPanel }
+            ProcessPanel {
+                id: processPanel
+            }
         }
     }
 
     ProcessTrigger {
-        visible: root.mode !== "minimal"
-        dashOpen: processPanelLoader.item ? processPanelLoader.item._open : false
-        dashOffset: processPanelLoader.item && processPanelLoader.item._open
-            ? processPanelLoader.item.panelHeight : 0
-        onOpenRequested:  if (processPanelLoader.item) processPanelLoader.item.open()
-        onCloseRequested: if (processPanelLoader.item) processPanelLoader.item.close()
+        visible: root.configLoaded && root.processEnabled
+
+        dashOpen: processPanelLoader.item
+            ? processPanelLoader.item._open
+            : false
+
+        dashOffset: processPanelLoader.item
+            && processPanelLoader.item._open
+            ? processPanelLoader.item.panelHeight
+            : 0
+
+        onOpenRequested: {
+            if (processPanelLoader.item)
+                processPanelLoader.item.open()
+        }
+
+        onCloseRequested: {
+            if (processPanelLoader.item)
+                processPanelLoader.item.close()
+        }
     }
 
     IpcHandler {
         target: "processes"
+
         function toggle(): void {
-            if (root.mode === "minimal") return
+            if (!root.processEnabled) return
             if (!processPanelLoader.item) return
-            if (processPanelLoader.item._open) processPanelLoader.item.close()
-            else processPanelLoader.item.open()
+
+            if (processPanelLoader.item._open)
+                processPanelLoader.item.close()
+            else
+                processPanelLoader.item.open()
         }
     }
 
-		
-		Loader {
-		    id: environmentLoader
-		    active: root.mode === "full"
-		
-		    sourceComponent: Component {
-		        EnvironmentPanel {}
-		    }
-		}
-		
-		IpcHandler {
-		    target: "environment"
-		
-		    function toggle(): void {
-		        if (!environmentLoader.item) return
-		
-		        if (environmentLoader.item._open)
-		            environmentLoader.item.close()
-		        else
-		            environmentLoader.item.open()
-		    }
-		}
+    // ─────────────────────────────────────
+    // Environment panel
+    // ─────────────────────────────────────
+
+    Loader {
+        id: environmentLoader
+
+        active: root.configLoaded && root.environmentEnabled
+
+        sourceComponent: Component {
+            EnvironmentPanel {}
+        }
+    }
+
+    IpcHandler {
+        target: "environment"
+
+        function toggle(): void {
+            if (!root.environmentEnabled) return
+            if (!environmentLoader.item) return
+
+            if (environmentLoader.item._open)
+                environmentLoader.item.close()
+            else
+                environmentLoader.item.open()
+        }
+    }
 }

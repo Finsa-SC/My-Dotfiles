@@ -82,8 +82,8 @@ install_packages() {
         return
     fi
 
-    grep -qE '^(aur|optional) ' "$pkg_file" && install_yay
-    grep -qE '^pacman lib32' "$pkg_file" && enable_multilib
+    grep -qE '^(aur|yay|optional (aur|yay)) ' "$pkg_file" && install_yay
+    grep -qE '^(pacman|optional pacman) lib32' "$pkg_file" && enable_multilib
 
     local aur_helper=""
     for h in yay paru; do
@@ -135,46 +135,42 @@ install_packages() {
         [[ -z "$line" || "$line" =~ ^# ]] && continue
         (( total++ ))
 
-        local type pkg
-        type=$(echo "$line" | awk '{print $1}')
-        pkg=$(echo "$line" | awk '{print $2}')
+        local type arg2 arg3
+        read -r type arg2 arg3 <<< "$line"
 
         case "$type" in
             pacman)
-                _install_pacman "$pkg"
+                _install_pacman "$arg2"
                 ;;
-            aur)
-                if [[ "$pkg" == "yay" || "$pkg" == "paru" ]]; then
-                    skip "$pkg (handled separately)"
+            aur|yay)
+                if [[ "$arg2" == "yay" || "$arg2" == "paru" ]]; then
+                    skip "$arg2 (handled separately)"
                     (( skipped++ ))
                     continue
                 fi
-                _install_aur "$pkg"
+                _install_aur "$arg2"
                 ;;
             optional)
-                echo -ne "  ${YELLOW}${BOLD}[?]${RESET} Install optional ${BOLD}$pkg${RESET}? (y/N) "
+                local src="$arg2"
+                local pkg="$arg3"
+                echo -ne "  ${YELLOW}${BOLD}[?]${RESET} Install optional ${BOLD}$pkg${RESET} ($src)? (y/N) "
                 read -r ans
                 if [[ "$ans" =~ ^[Yy]$ ]]; then
-                    if pacman -Qi "$pkg" &>/dev/null; then
-                        skip "$pkg (already installed)"
-                        (( skipped++ ))
-                    elif sudo pacman -S --noconfirm --needed "$pkg" 2>/dev/null; then
-                        success "$pkg"
-                        (( installed++ ))
-                    elif [ -n "$aur_helper" ] && $aur_helper -S --noconfirm --needed "$pkg" 2>/dev/null; then
-                        success "$pkg (from AUR)"
-                        (( installed++ ))
-                    else
-                        error "$pkg (failed)"
-                        (( failed++ ))
-                    fi
+                    case "$src" in
+                        pacman)  _install_pacman "$pkg" ;;
+                        aur|yay) _install_aur "$pkg" ;;
+                        *)
+                            warn "Unknown optional source '${BOLD}$src${RESET}' for $pkg, skipping"
+                            (( skipped++ ))
+                            ;;
+                    esac
                 else
                     skip "$pkg (skipped)"
                     (( skipped++ ))
                 fi
                 ;;
             *)
-                warn "Unknown type '${BOLD}$type${RESET}' for $pkg, skipping"
+                warn "Unknown type '${BOLD}$type${RESET}' for $arg2, skipping"
                 ;;
         esac
     done < "$pkg_file"

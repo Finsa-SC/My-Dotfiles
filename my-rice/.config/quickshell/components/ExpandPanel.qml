@@ -12,6 +12,10 @@ PanelWindow {
     anchors { top: true; right: true; bottom: true }
     exclusiveZone: 0
 
+    WlrLayershell.keyboardFocus: (isExpanded && eqPresetBar.savingMode)
+        ? WlrKeyboardFocus.Exclusive
+        : WlrKeyboardFocus.None
+
     implicitWidth: isExpanded ? Quickshell.screens[0].width * 0.3 : 0
     color: "transparent"
 
@@ -35,6 +39,61 @@ PanelWindow {
         "8kHz",
         "16kHz"
     ]
+
+    property var eqPresets: ({})
+    property string selectedPreset: ""
+    property bool eqStateLoaded: false
+    property bool currentSavePending: false
+    property string eqDataDir: Quickshell.env("HOME") + "/.local/share/easyeffects"
+    property string presetDirPath: eqDataDir + "/presets"
+    property string currentFilePath: eqDataDir + "/current.json"
+
+    onEqGainsChanged: {
+        if (eqStateLoaded) {
+            currentSavePending = true
+            currentSaveTimer.restart()
+        }
+    }
+
+    onSelectedPresetChanged: {
+        if (eqStateLoaded) {
+            currentSavePending = true
+            currentSaveTimer.restart()
+        }
+    }
+
+    function applyEqGains(gainsArray) {
+        if (!gainsArray || gainsArray.length < 10) return
+
+        let cleaned = []
+        for (let i = 0; i < 10; i++) {
+            let val = Number(gainsArray[i]) || 0.0
+            cleaned.push(Math.max(-12, Math.min(12, val)))
+        }
+
+        // eqGains is the single source of truth for every slider and value label.
+        // Replacing the array refreshes all delegates immediately.
+        eqGains = cleaned
+        syncAllBandsToEasyEffects()
+    }
+
+    function applyPreset(presetName) {
+        if (!presetName || !Object.prototype.hasOwnProperty.call(eqPresets, presetName))
+            return
+
+        let gains = eqPresets[presetName]
+        if (!gains || gains.length < 10)
+            return
+
+        // Update the selected label and all EQ controls from the same preset.
+        selectedPreset = presetName
+        applyEqGains(gains)
+    }
+
+    function syncAllBandsToEasyEffects() {
+        eqSyncQueue.queue = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        eqSyncQueue.step()
+    }
 
     function setEqGain(index, gain) {
         let updated = eqGains.slice()
@@ -103,6 +162,168 @@ PanelWindow {
                 var url = text.trim()
                 if (url !== "") expandPanel.artUrl = url
             }
+        }
+    }
+
+    // Load every named preset from ~/.local/share/easyeffects/presets/.
+    Process {
+        id: loadPresetsProc
+        command: [
+            "python3", "-c",
+            "import json, os, sys, urllib.parse; p=sys.argv[1]; os.makedirs(p, exist_ok=True); " +
+            "data={}; " +
+            "[(data.__setitem__(urllib.parse.unquote(os.path.splitext(f)[0]), json.load(open(os.path.join(p,f))))) " +
+            "for f in os.listdir(p) if f.endswith('.json')]; " +
+            "print(json.dumps(data))",
+            expandPanel.presetDirPath
+        ]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    expandPanel.eqPresets = JSON.parse(text.trim() || "{}")
+                } catch (e) {
+                    expandPanel.eqPresets = {}
+                }
+            }
+        }
+        Component.onCompleted: running = true
+    }
+
+    // Restore the last active EQ state independently from the named presets.
+    Process {
+        id: loadCurrentProc
+        command: [
+            "python3", "-c",
+            "import json, os, sys, tempfile; p=sys.argv[1]; " +
+            "os.makedirs(os.path.dirname(p), exist_ok=True); " +
+            "d=json.load(open(p)) if os.path.exists(p) else {'gains':[0.0]*10, 'selectedPreset':''}; " +
+            "d={'gains': (d.get('gains') if isinstance(d.get('gains'), list) and len(d.get('gains')) >= 10 else [0.0]*10), " +
+            "'selectedPreset': d.get('selectedPreset', '')}; " +
+            "fd,tmp=tempfile.mkstemp(dir=os.path.dirname(p), prefix='.current-'); " +
+            "f=os.fdopen(fd,'w'); json.dump(d,f,indent=2); f.close(); os.replace(tmp,p); " +
+            "print(json.dumps(d))",
+            expandPanel.currentFilePath
+        ]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    var state = JSON.parse(text.trim() || "{}")
+                    expandPanel.selectedPreset = state.selectedPreset || ""
+                    expandPanel.applyEqGains(state.gains || [0,0,0,0,0,0,0,0,0,0])
+                } catch (e) {
+                    expandPanel.selectedPreset = ""
+                    expandPanel.applyEqGains([0,0,0,0,0,0,0,0,0,0])
+                }
+
+                // Ensure a valid current.json exists even on the first run or
+                // after recovering from malformed state. Persist the restored
+                // state once loading is complete.
+                expandPanel.eqStateLoaded = true
+                expandPanel.currentSavePending = true
+                currentSaveTimer.restart()
+            }
+        }
+        Component.onCompleted: running = true
+    }
+
+    // Save a named preset as its own JSON file (URL-encoded filename).
+    Process {
+        id: savePresetProc
+        property string presetName: ""
+        property var gainsSnapshot: []
+        command: [
+            "python3", "-c",
+            "import json, os, sys, urllib.parse, tempfile; p,name,raw=sys.argv[1:4]; " +
+            "os.makedirs(p, exist_ok=True); " +
+            "dest=os.path.join(p, urllib.parse.quote(name, safe='') + '.json'); " +
+            "fd,tmp=tempfile.mkstemp(dir=p, prefix='.preset-'); " +
+            "f=os.fdopen(fd,'w'); json.dump(json.loads(raw), f, indent=2); f.close(); " +
+            "os.replace(tmp,dest); " +
+            "data={os.path.splitext(fn)[0] if '%' not in fn else urllib.parse.unquote(os.path.splitext(fn)[0]): json.load(open(os.path.join(p,fn))) " +
+            "for fn in os.listdir(p) if fn.endswith('.json')}; print(json.dumps(data))",
+            expandPanel.presetDirPath,
+            presetName,
+            JSON.stringify(gainsSnapshot)
+        ]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    expandPanel.eqPresets = JSON.parse(text.trim() || "{}")
+                    expandPanel.selectedPreset = savePresetProc.presetName
+                } catch (e) {}
+            }
+        }
+    }
+
+    // Persist current gains and selected preset with an atomic file replacement.
+    Process {
+        id: saveCurrentProc
+        property string selectedSnapshot: ""
+        property var gainsSnapshot: []
+        command: [
+            "python3", "-c",
+            "import json, os, sys, tempfile; p,selected,raw=sys.argv[1:4]; " +
+            "os.makedirs(os.path.dirname(p), exist_ok=True); " +
+            "fd,tmp=tempfile.mkstemp(dir=os.path.dirname(p), prefix='.current-'); " +
+            "f=os.fdopen(fd,'w'); json.dump({'selectedPreset': selected, 'gains': json.loads(raw)}, f, indent=2); " +
+            "f.close(); os.replace(tmp,p)",
+            expandPanel.currentFilePath,
+            selectedSnapshot,
+            JSON.stringify(gainsSnapshot)
+        ]
+        running: false
+        onExited: {
+            if (expandPanel.currentSavePending)
+                currentSaveTimer.restart()
+        }
+    }
+
+    Timer {
+        id: currentSaveTimer
+        interval: 350
+        repeat: false
+        onTriggered: {
+            if (!expandPanel.eqStateLoaded) return
+            if (saveCurrentProc.running) {
+                currentSaveTimer.restart()
+                return
+            }
+            saveCurrentProc.selectedSnapshot = expandPanel.selectedPreset
+            saveCurrentProc.gainsSnapshot = expandPanel.eqGains.slice()
+            expandPanel.currentSavePending = false
+            saveCurrentProc.running = true
+        }
+    }
+
+    Process {
+        id: eqBatchProc
+        property int bandIdx: 0
+        property real gainVal: 0.0
+        command: [
+            "bash", "-c",
+            "SOCKET=\"$XDG_RUNTIME_DIR/EasyEffectsServer\"; " +
+            "echo 'set_property:output:equalizer:0:left:band" + bandIdx + "Gain:" + gainVal + "' | socat - UNIX-CONNECT:\"$SOCKET\"; " +
+            "echo 'set_property:output:equalizer:0:right:band" + bandIdx + "Gain:" + gainVal + "' | socat - UNIX-CONNECT:\"$SOCKET\""
+        ]
+        running: false
+        onExited: {
+            eqSyncQueue.step()
+        }
+    }
+
+    QtObject {
+        id: eqSyncQueue
+        property var queue: []
+        function step() {
+            if (eqBatchProc.running || queue.length === 0) return
+            var nextIdx = queue.shift()
+            queue = queue.slice()
+            eqBatchProc.bandIdx = nextIdx
+            eqBatchProc.gainVal = expandPanel.eqGains[nextIdx]
+            eqBatchProc.running = true
         }
     }
 
@@ -571,18 +792,220 @@ PanelWindow {
 
             // ── SECTION 6: Equalizer ────────────────────────────────────────
             Item {
+                id: eqSection
                 width: parent.width
                 height: 160
 
+                Shortcut {
+                    sequence: "Escape"
+                    enabled: eqPresetBar.savingMode
+                    onActivated: eqPresetBar.cancelSave()
+                }
+
+                // Garis tengah referensi 0 dB
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: -12
                     width: parent.width
                     height: 1
                     color: "#363a4f"
                 }
 
+                // Popup daftar preset (muncul di atas tombol di bawah kiri)
+                Rectangle {
+                    id: presetPopup
+                    visible: false
+                    z: 10
+                    anchors.bottom: eqPresetBar.top
+                    anchors.bottomMargin: 4
+                    anchors.left: parent.left
+                    width: Math.min(150, Math.max(80, eqSection.width - 8))
+                    height: Math.min(96, Math.max(28, Object.keys(expandPanel.eqPresets).length * 24 + 8))
+                    radius: 6
+                    color: "#181926"
+                    border.color: "#8aadf4"
+                    border.width: 1
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: Object.keys(expandPanel.eqPresets).length === 0
+                        text: "Belum ada preset"
+                        color: "#6e738d"
+                        font.pixelSize: 9
+                    }
+
+                    ListView {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        clip: true
+                        visible: Object.keys(expandPanel.eqPresets).length > 0
+                        model: Object.keys(expandPanel.eqPresets)
+
+                        delegate: Rectangle {
+                            required property string modelData
+                            width: ListView.view.width
+                            height: 22
+                            radius: 4
+                            color: itemMa.containsMouse ? "#24273a" : "transparent"
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                text: modelData
+                                color: modelData === expandPanel.selectedPreset ? "#c6a0f6" : "#cad3f5"
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+
+                            MouseArea {
+                                id: itemMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    expandPanel.applyPreset(modelData)
+                                    presetPopup.visible = false
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bar Save As & Load di bawah kiri
                 Row {
-                    anchors.centerIn: parent
+                    id: eqPresetBar
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    z: 5
+                    spacing: 6
+
+                    property bool savingMode: false
+
+                    function cancelSave() {
+                        eqSaveInput.text = ""
+                        savingMode = false
+                        eqSection.forceActiveFocus()
+                    }
+
+                    Rectangle {
+                        width: 52
+                        height: 20
+                        radius: 4
+                        color: saveBtnMa.containsMouse ? "#24273a" : "#181926"
+                        border.color: "#363a4f"
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: eqPresetBar.savingMode ? "Save" : "Save As"
+                            color: "#8aadf4"
+                            font.pixelSize: 9
+                            font.weight: Font.Medium
+                        }
+
+                        MouseArea {
+                            id: saveBtnMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                presetPopup.visible = false
+                                if (!eqPresetBar.savingMode) {
+                                    eqPresetBar.savingMode = true
+                                    Qt.callLater(function() {
+                                        eqSaveInput.forceActiveFocus()
+                                    })
+                                } else {
+                                    var name = eqSaveInput.text.trim()
+                                    if (name.length > 0) {
+                                        savePresetProc.presetName = name
+                                        savePresetProc.gainsSnapshot = expandPanel.eqGains.slice()
+                                        savePresetProc.running = true
+                                        eqSaveInput.text = ""
+                                        eqPresetBar.savingMode = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 44
+                        height: 20
+                        radius: 4
+                        color: loadBtnMa.containsMouse ? "#24273a" : "#181926"
+                        border.color: "#363a4f"
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "Load"
+                            color: "#c6a0f6"
+                            font.pixelSize: 9
+                            font.weight: Font.Medium
+                        }
+
+                        MouseArea {
+                            id: loadBtnMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                eqPresetBar.savingMode = false
+                                presetPopup.visible = !presetPopup.visible
+                            }
+                        }
+                    }
+
+                    // Kotak input nama preset (langsung terikat ke eqPresetBar.savingMode)
+                    Rectangle {
+                        id: eqSaveInputBox
+                        visible: eqPresetBar.savingMode
+                        width: Math.min(115, Math.max(60, eqSection.width - 110))
+                        height: 20
+                        radius: 4
+                        color: "#181926"
+                        border.color: "#8aadf4"
+                        border.width: 1
+
+                        TextInput {
+                            id: eqSaveInput
+                            anchors.fill: parent
+                            anchors.leftMargin: 6
+                            anchors.rightMargin: 6
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: "#cad3f5"
+                            font.pixelSize: 10
+                            maximumLength: 24
+                            clip: true
+
+                            Text {
+                                anchors.fill: parent
+                                verticalAlignment: TextInput.AlignVCenter
+                                text: "Preset name..."
+                                color: "#6e738d"
+                                font.pixelSize: 10
+                                visible: !eqSaveInput.text && !eqSaveInput.activeFocus
+                            }
+
+                            onAccepted: {
+                                var name = text.trim()
+                                if (name.length > 0) {
+                                    savePresetProc.presetName = name
+                                    savePresetProc.gainsSnapshot = expandPanel.eqGains.slice()
+                                    savePresetProc.running = true
+                                    text = ""
+                                    eqPresetBar.savingMode = false
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── 10 Band Slider Equalizer ────────────────────────────────────
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
                     spacing: (parent.width - 10 * 24) / 9
 
                     Repeater {
@@ -594,7 +1017,7 @@ PanelWindow {
                             required property int index
 
                             width: 24
-                            height: 160
+                            height: 134
 
                             property real gain: expandPanel.eqGains[index]
                             property real pendingGain: gain
@@ -653,10 +1076,10 @@ PanelWindow {
                                 id: sliderTrack
 
                                 width: 4
-                                height: 120
+                                height: 100
 
                                 anchors.centerIn: parent
-                                anchors.verticalCenterOffset: -8
+                                anchors.verticalCenterOffset: -4
 
                                 radius: 2
                                 color: "#1e2030"
@@ -671,7 +1094,7 @@ PanelWindow {
                                         ? Qt.rgba(0.3, 0.5, 1.0, 0.7)
                                         : Qt.rgba(0.8, 0.3, 0.5, 0.7)
 
-                                    height: Math.abs(eqBandItem.gain) / 12 * 60
+                                    height: Math.abs(eqBandItem.gain) / 12 * 50
 
                                     anchors.bottom: eqBandItem.gain >= 0
                                         ? parent.verticalCenter : undefined
@@ -690,7 +1113,7 @@ PanelWindow {
 
                                     let gain = (
                                         sliderTrack.height / 2 - localY
-                                    ) / 60 * 12
+                                    ) / 50 * 12
 
                                     gain = Math.max(-12, Math.min(12, gain))
 
@@ -719,7 +1142,7 @@ PanelWindow {
 
                                 y: sliderTrack.y +
                                    sliderTrack.height / 2 -
-                                   (eqBandItem.gain / 12 * 60) -
+                                   (eqBandItem.gain / 12 * 50) -
                                    height / 2
 
                                 Behavior on y {
@@ -753,7 +1176,7 @@ PanelWindow {
 
                                         let gain = (
                                             sliderTrack.height / 2 - localY
-                                        ) / 60 * 12
+                                        ) / 50 * 12
 
                                         gain = Math.max(-12, Math.min(12, gain))
 

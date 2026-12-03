@@ -5,246 +5,454 @@ import QtQuick
 
 PanelWindow {
     id: root
+
     anchors { bottom: true; left: true; right: true }
     exclusiveZone: 0
     color: "transparent"
-    implicitHeight: (_open || slidingContainer.y < panelHeight) ? panelHeight + tabHeight : 0
+    implicitHeight: (everOpened && (_open || slidingContainer.y < panelHeight))
+                   ? panelHeight + tabHeight : 0
+
     WlrLayershell.layer: WlrLayershell.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: root._open
+        ? WlrKeyboardFocus.Exclusive
+        : WlrKeyboardFocus.None
 
     property bool everOpened: false
-
-    readonly property int panelHeight: 260
-    readonly property int tabHeight:   44
     property bool _open: false
 
-    function open()   { everOpened = true; _open = true  }
-    function close()  { _open = false }
-    function toggle() { _open ? close() : open() }
+    readonly property int panelHeight: 260
+    readonly property int tabHeight: 44
+
+    property int pollInterval: 2000
+    readonly property var pollIntervalOptions: [
+        { label: "1s", value: 1000 },
+        { label: "2s", value: 2000 },
+        { label: "5s", value: 5000 },
+        { label: "10s", value: 10000 },
+        { label: "30s", value: 30000 }
+    ]
+
+    function open() {
+        everOpened = true
+        _open = true
+    }
+
+    function close() {
+        _open = false
+    }
+
+    function toggle() {
+        _open ? close() : open()
+    }
 
     visible: everOpened
 
-    // ── data (bind ke IPC / proc / sensors) ─────────────────────────────
-    property int    gpuPct:     0
-    property int    cpuPct:     0
-    property int    tmpCpu:     0
-    property int    tmpGpu:     0
-    property var    coreData:   []
-    property int    ramPct:     0
-    property int    ramUsedGb:  0
-    property int    ramTotalGb: 0
-    property int    diskPct:    0
-    property int    swapPct:    0
-    property real   loadAvg:    0.0
-    property string uptime:     "..."
-    property int    procs:      0
-    property string kernelVer:  "..."
-    property int    netUp:      0
-    property int    netDown:    0
-    property int    activeTcp:  0
-    property string pubIp:      "..."
-    property bool   vpnActive:  false
-    property string iface:      "..."
-    property bool   wifiOn:     false
-    property bool   btOn:       false
-    property bool   nightMode:  false
-    property bool   notifOn:    true
-    property int batPct: 0
+    // ---------------------------------------------------------------------
+    // System data
+    // ---------------------------------------------------------------------
+    property int cpuPct: 0
+    property var coreData: []
+    property int ramPct: 0
+    property real ramUsedGb: 0
+    property int ramTotalGb: 0
+    property int diskPct: 0
+    property int swapPct: 0
+    property real loadAvg: 0
+    property string uptime: "..."
+    property int procs: 0
+    property string kernelVer: "..."
+    property int netUp: 0
+    property int netDown: 0
+    property int activeTcp: 0
+    property string iface: "..."
+    property bool wifiOn: false
+    property int batPct: -1
     property string batStatus: "..."
-    property int diskRead:  0
+    property int tmpCpu: 0
+    property int tmpGpu: 0
+    property int diskRead: 0
     property int diskWrite: 0
-    Behavior on cpuPct    { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on ramPct    { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on diskPct   { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on swapPct   { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on gpuPct    { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on tmpCpu    { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on tmpGpu    { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on loadAvg   { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-    Behavior on batPct    { NumberAnimation { duration: 1000; easing.type: Easing.OutCubic } }
-    
 
-    Process {
-        id: ipProc
-        command: ["bash", "-c", "curl -s --max-time 5 ifconfig.me 2>/dev/null || echo '?.?.?.?'"]
-        stdout: SplitParser {
-            onRead: data => {
-                var ip = data.trim()
-                if (!ip) return
-                if (ip.indexOf(":") !== -1) {
-                    // IPv6 — mask 4 group terakhir
-                    var p = ip.split(":")
-                    root.pubIp = p.slice(0, 4).join(":") + ":x:x:x:x"
-                } else {
-                    // IPv4 — mask 2 oktet terakhir
-                    var p = ip.split(".")
-                    root.pubIp = p.length === 4 ? p[0] + "." + p[1] + ".x.x" : ip
-                }
-            }
+    Behavior on cpuPct  { NumberAnimation { duration: 650; easing.type: Easing.OutCubic } }
+    Behavior on ramPct  { NumberAnimation { duration: 650; easing.type: Easing.OutCubic } }
+    Behavior on diskPct { NumberAnimation { duration: 650; easing.type: Easing.OutCubic } }
+    Behavior on swapPct { NumberAnimation { duration: 650; easing.type: Easing.OutCubic } }
+
+    // Previous cumulative counters. These stay bounded and are replaced
+    // on every poll; they are not appended to indefinitely.
+    property real prevCpuTotal: -1
+    property real prevCpuIdle: -1
+    property var prevCoreTotal: []
+    property var prevCoreIdle: []
+    property real prevNetRx: -1
+    property real prevNetTx: -1
+    property real prevDiskRead: -1
+    property real prevDiskWrite: -1
+
+    function clampPct(value) {
+        return Math.max(0, Math.min(100, Math.round(value)))
+    }
+
+    function updateCpu(total, idle) {
+        if (prevCpuTotal >= 0 && total > prevCpuTotal) {
+            var totalDelta = total - prevCpuTotal
+            var idleDelta = idle - prevCpuIdle
+            cpuPct = clampPct((totalDelta - idleDelta) / totalDelta * 100)
         }
+        prevCpuTotal = total
+        prevCpuIdle = idle
     }
 
-    // Fetch IP sekali saat startup
-    Component.onCompleted: ipProc.running = true
+    function updateCore(index, total, idle, result) {
+        var oldTotal = prevCoreTotal[index]
+        var oldIdle = prevCoreIdle[index]
+        var value = 0
 
-    // Re-fetch hanya ketika vpnActive berubah
-    onVpnActiveChanged: {
-        ipProc.running = false
-        ipProc.running = true
-    }
-
-    Process {
-        id: nmcliProc
-        command: ["bash", "-c", "echo noop"]
-        running: false
-        onRunningChanged: {
-            if (!running) wifiSyncDelay.restart()
+        if (oldTotal !== undefined && total > oldTotal) {
+            var totalDelta = total - oldTotal
+            var idleDelta = idle - oldIdle
+            value = clampPct((totalDelta - idleDelta) / totalDelta * 100)
         }
+
+        prevCoreTotal[index] = total
+        prevCoreIdle[index] = idle
+        result.push(value)
     }
 
-    Timer {
-        id: wifiSyncDelay
-        interval: 1500
-        repeat: false
-        onTriggered: {}
+    function updateNetwork(rx, tx, name) {
+        if (prevNetRx >= 0 && rx >= prevNetRx && tx >= prevNetTx) {
+            // Poll interval is 2 seconds. Convert bytes to KB/s.
+            netDown = Math.round((rx - prevNetRx) / 2048)
+            netUp = Math.round((tx - prevNetTx) / 2048)
+        } else {
+            netDown = 0
+            netUp = 0
+        }
+
+        prevNetRx = rx
+        prevNetTx = tx
+        iface = name || "..."
     }
 
-    // ── Live data via Process ────────────────────────────────────────────
+    // ---------------------------------------------------------------------
+    // One-shot collector. Timer starts a new process only after the
+    // previous process has exited. No permanent "while true; sleep" shell.
+    // ---------------------------------------------------------------------
     Process {
         id: dataProc
-        command: ["bash", "-c", "while true; do
-            grep -m1 '^cpu ' /proc/stat | awk '{printf \"CPU %s %s\\n\",$2+$4,$2+$3+$4+$5}'
-            grep '^cpu[0-9]' /proc/stat | awk '{printf \"CORE %s %s\\n\",$2+$4,$2+$3+$4+$5}'
-            awk '/nvme0n1 /{printf \"DISKIO %s %s\\n\",$6,$10}' /proc/diskstats
-            printf 'TCPU %.0f\n' $(( $(cat /sys/class/hwmon/hwmon4/temp1_input) / 1000 ))
-            printf 'TGPU %.0f\n' $(( $(cat /sys/class/hwmon/hwmon3/temp1_input) / 1000 ))
-            cat /sys/class/power_supply/BAT0/capacity 2>/dev/null | awk '{printf \"BAT %s\\n\",$1}'
-            cat /sys/class/power_supply/BAT0/status 2>/dev/null | awk '{printf \"BSTAT %s\\n\",$1}'
-            cat /sys/class/drm/card0/device/gpu_busy_percent 2>/dev/null | awk '{printf \"GPU %s\\n\",$1}'
-            ss -t state established 2>/dev/null | tail -n +2 | wc -l | awk '{printf \"TCP %s\\n\",$1}'
-            free -b | awk '/^Mem/{printf \"MEM %s %s\\n\",$2,$3} /^Swap/{printf \"SWAP %s\\n\",$3}'
-            nmcli radio wifi | grep -q enabled && echo 'WIFI 1' || echo 'WIFI 0'
-            df / | awk 'NR==2{printf \"DISK %s\\n\",$5}' | tr -d '%'
-            cat /proc/loadavg | awk '{printf \"LOAD %s\\n\",$1}{printf \"PROCS %s\\n\",$4}'
-            uptime -p | sed 's/up /UPTIME /'
-            uname -r | awk '{printf \"KERN %s\\n\",$1}'
-            cat /proc/net/dev | awk 'NR>2 && !/lo:/{printf \"NET %s %s %s\\n\",$1,$2,$10}'
-            echo TICK
-            ip link show tun0 2>/dev/null | grep -q UP && echo 'VPN 1' || ip link show wg0 2>/dev/null | grep -q UP && echo 'VPN 1' || echo 'VPN 0'
-            sleep 2
-        done"]
-        running: true
+        running: false
 
-        property real cpuPrevU: 0; property real cpuPrevT: 0
-        property var  corePrevU: []; property var corePrevT: []
-        property real netPrevDown: 0; property real netPrevUp: 0
-        property var  pendingCores: []
-        property real pendingNetDown: 0; property real pendingNetUp: 0
-        property string pendingIface: ""
-        property real diskPrevR: 0
-        property real diskPrevW: 0
+        command: ["bash", "-c", `
+            set +e
+
+            awk '
+                /^cpu / {
+                    idle=$5+$6
+                    total=0
+                    for (i=2; i<=NF; i++) total+=$i
+                    printf "CPU %.0f %.0f\\n", total, idle
+                }
+                /^cpu[0-9]+ / {
+                    idle=$5+$6
+                    total=0
+                    for (i=2; i<=NF; i++) total+=$i
+                    printf "CORE %.0f %.0f\\n", total, idle
+                }
+            ' /proc/stat
+
+            awk '
+                /^MemTotal:/ { total=$2 }
+                /^MemAvailable:/ { available=$2 }
+                /^SwapTotal:/ { stotal=$2 }
+                /^SwapFree:/ { sfree=$2 }
+                END {
+                    printf "MEM %.0f %.0f\\n", total*1024, (total-available)*1024
+                    if (stotal > 0)
+                        printf "SWAP %.0f %.0f\\n", stotal*1024, (stotal-sfree)*1024
+                    else
+                        print "SWAP 0 0"
+                }
+            ' /proc/meminfo
+
+            awk '
+                $3 == "nvme0n1" || $3 == "sda" || $3 == "vda" {
+                    read += $6
+                    write += $10
+                }
+                END { printf "DISKIO %.0f %.0f\\n", read, write }
+            ' /proc/diskstats
+
+            df -P / | awk 'NR==2 { gsub(/%/, "", $5); printf "DISK %s\\n", $5 }'
+
+            awk '{ printf "LOAD %s\\nPROCS %s\\n", $1, $4 }' /proc/loadavg
+            uptime -p 2>/dev/null | sed 's/^up /UPTIME /'
+            uname -r | awk '{ printf "KERN %s\\n", $1 }'
+
+            ss -H -t state established 2>/dev/null | wc -l | awk '{ printf "TCP %s\\n", $1 }'
+
+            for f in /sys/class/net/*; do
+                [ -r "$f/statistics/rx_bytes" ] || continue
+                name=$(basename "$f")
+                [ "$name" = "lo" ] && continue
+                rx=$(cat "$f/statistics/rx_bytes" 2>/dev/null)
+                tx=$(cat "$f/statistics/tx_bytes" 2>/dev/null)
+                printf "NET %s %s %s\\n" "$name" "$rx" "$tx"
+            done
+
+            if command -v nmcli >/dev/null 2>&1; then
+                nmcli -t -f WIFI general 2>/dev/null | grep -qi enabled \
+                    && echo "WIFI 1" || echo "WIFI 0"
+            else
+                echo "WIFI 0"
+            fi
+
+            if [ -r /sys/class/power_supply/BAT0/capacity ]; then
+                printf "BAT %s\\n" "$(cat /sys/class/power_supply/BAT0/capacity)"
+                printf "BSTAT %s\\n" "$(cat /sys/class/power_supply/BAT0/status 2>/dev/null)"
+            else
+                echo "BAT -1"
+                echo "BSTAT N/A"
+            fi
+
+            for f in /sys/class/hwmon/hwmon*/temp*_input; do
+                [ -r "$f" ] || continue
+                base=$(basename "$f")
+                hw=$(basename "$(dirname "$f")")
+                label=$(cat "/sys/class/hwmon/$hw/name" 2>/dev/null)
+                value=$(cat "$f" 2>/dev/null)
+                case "$label:$base" in
+                    *:temp1_input)
+                        case "$label" in
+                            *cpu*|*k10temp*|*coretemp*|*zenpower*)
+                                [ "$value" -gt 0 ] 2>/dev/null && printf "TCPU %s\\n" "$((value / 1000))"
+                                ;;
+                            *gpu*|*amdgpu*|*nouveau*)
+                                [ "$value" -gt 0 ] 2>/dev/null && printf "TGPU %s\\n" "$((value / 1000))"
+                                ;;
+                        esac
+                        ;;
+                esac
+            done
+
+            echo "TICK"
+        `]
 
         stdout: SplitParser {
             onRead: data => {
                 var line = data.trim()
                 if (!line) return
-                var parts = line.split(" ")
+
+                var parts = line.split(/\s+/)
                 var key = parts[0]
 
                 if (key === "CPU") {
-                    var u = parseFloat(parts[1]), t = parseFloat(parts[2])
-                    var du = u - dataProc.cpuPrevU, dt = t - dataProc.cpuPrevT
-                    if (dt > 0) root.cpuPct = Math.round(du / dt * 100)
-                    dataProc.cpuPrevU = u; dataProc.cpuPrevT = t
+                    root.updateCpu(Number(parts[1]), Number(parts[2]))
 
                 } else if (key === "CORE") {
-                    dataProc.pendingCores.push([parseFloat(parts[1]), parseFloat(parts[2])])
+                    dataProc.pendingCoreLines.push([
+                        Number(parts[1]), Number(parts[2])
+                    ])
 
                 } else if (key === "MEM") {
-                    var total = parseFloat(parts[1]), used = parseFloat(parts[2])
-                    root.ramPct     = Math.round(used / total * 100)
-                    root.ramUsedGb  = Math.round(used / 1073741824 * 10) / 10
-                    root.ramTotalGb = Math.round(total / 1073741824)
+                    var total = Number(parts[1])
+                    var used = Number(parts[2])
+                    if (total > 0) {
+                        root.ramPct = root.clampPct(used / total * 100)
+                        root.ramUsedGb = Math.round(used / 1073741824 * 10) / 10
+                        root.ramTotalGb = Math.round(total / 1073741824)
+                    }
 
-                } else if (key === "WIFI") {
-                    if (!wifiSyncDelay.running)
-                        root.wifiOn = parts[1] === "1"
                 } else if (key === "SWAP") {
-                    if (root.ramTotalGb > 0)
-                        root.swapPct = Math.min(100, Math.round(parseFloat(parts[1]) / (root.ramTotalGb * 1073741824) * 100))
+                    var swapTotal = Number(parts[1])
+                    var swapUsed = Number(parts[2])
+                    root.swapPct = swapTotal > 0
+                        ? root.clampPct(swapUsed / swapTotal * 100) : 0
 
-                } else if (key === "BAT") {
-                    root.batPct = parseInt(parts[1]) || 0
-                    root.batStatus = parts[2] || "..."
-                
                 } else if (key === "DISK") {
-                    root.diskPct = parseInt(parts[1]) || 0
+                    root.diskPct = root.clampPct(Number(parts[1]))
 
                 } else if (key === "LOAD") {
-                    root.loadAvg = parseFloat(parts[1])
+                    root.loadAvg = Number(parts[1]) || 0
 
-                } else if (key === "DISKIO") {
-                    var dr = parseFloat(parts[1]), dw = parseFloat(parts[2])
-                    root.diskRead  = Math.round((dr - dataProc.diskPrevR) * 512 / 1024 / 2)
-                    root.diskWrite = Math.round((dw - dataProc.diskPrevW) * 512 / 1024 / 2)
-                    dataProc.diskPrevR = dr
-                    dataProc.diskPrevW = dw
-                
                 } else if (key === "PROCS") {
-                    root.procs = parseInt(parts[1])
+                    root.procs = parseInt(parts[1]) || 0
 
                 } else if (key === "UPTIME") {
-                    root.uptime = line.replace("UPTIME ", "")
-                        .replace("hours", "h").replace("hour", "h")
-                        .replace("minutes", "m").replace("minute", "m")
+                    root.uptime = line.substring(7)
+                        .replace(/hours?/g, "h")
+                        .replace(/minutes?/g, "m")
+                        .replace(/days?/g, "d")
 
                 } else if (key === "KERN") {
-                    root.kernelVer = parts[1]
+                    root.kernelVer = parts[1] || "..."
 
-                } else if (key === "TCPU") {
-                    root.tmpCpu = Math.round(parseFloat(parts[1]))
-
-                } else if (key === "TGPU") {
-                    root.tmpGpu = Math.round(parseFloat(parts[1]))
-
-                } else if (key === "GPU") {
-                    root.gpuPct = parseInt(parts[1]) || 0
-
-                } else if (key === "NET") {
-                    dataProc.pendingNetDown += parseFloat(parts[2])
-                    dataProc.pendingNetUp   += parseFloat(parts[3])
-                    if (dataProc.pendingIface === "") dataProc.pendingIface = parts[1].replace(":", "")
-
-                } else if (key === "VPN") {
-                    root.vpnActive = parts[1] === "1"
-                
                 } else if (key === "TCP") {
                     root.activeTcp = parseInt(parts[1]) || 0
-                
-                } else if (key === "TICK") {
-                    var newCores = []
-                    for (var c = 0; c < dataProc.pendingCores.length; c++) {
-                        var pu = dataProc.corePrevU[c] || 0, pt = dataProc.corePrevT[c] || 0
-                        var dcu = dataProc.pendingCores[c][0] - pu
-                        var dct = dataProc.pendingCores[c][1] - pt
-                        newCores.push(dct > 0 ? Math.round(dcu / dct * 100) : 0)
-                        dataProc.corePrevU[c] = dataProc.pendingCores[c][0]
-                        dataProc.corePrevT[c] = dataProc.pendingCores[c][1]
-                    }
-                    root.coreData = newCores
-                    dataProc.pendingCores = []
 
-                    root.netDown = Math.round((dataProc.pendingNetDown - dataProc.netPrevDown) / 1024)
-                    root.netUp   = Math.round((dataProc.pendingNetUp   - dataProc.netPrevUp)   / 1024)
-                    dataProc.netPrevDown = dataProc.pendingNetDown
-                    dataProc.netPrevUp   = dataProc.pendingNetUp
-                    root.iface = dataProc.pendingIface
-                    dataProc.pendingNetDown = 0; dataProc.pendingNetUp = 0; dataProc.pendingIface = ""
+                } else if (key === "NET") {
+                    dataProc.netRx += Number(parts[2]) || 0
+                    dataProc.netTx += Number(parts[3]) || 0
+                    if (!dataProc.netIface && parts[1] !== "lo")
+                        dataProc.netIface = parts[1]
+
+                } else if (key === "WIFI") {
+                    root.wifiOn = parts[1] === "1"
+
+                } else if (key === "BAT") {
+                    var battery = parseInt(parts[1])
+                    if (battery >= 0) root.batPct = battery
+
+                } else if (key === "BSTAT") {
+                    root.batStatus = parts[1] || "..."
+
+                } else if (key === "TCPU") {
+                    root.tmpCpu = parseInt(parts[1]) || 0
+
+                } else if (key === "TGPU") {
+                    root.tmpGpu = parseInt(parts[1]) || 0
+
+                } else if (key === "DISKIO") {
+                    var readSectors = Number(parts[1])
+                    var writeSectors = Number(parts[2])
+
+                    if (root.prevDiskRead >= 0 && readSectors >= root.prevDiskRead) {
+                        root.diskRead = Math.round(
+                            (readSectors - root.prevDiskRead) * 512 / 2048
+                        )
+                        root.diskWrite = Math.round(
+                            (writeSectors - root.prevDiskWrite) * 512 / 2048
+                        )
+                    }
+
+                    root.prevDiskRead = readSectors
+                    root.prevDiskWrite = writeSectors
+
+                } else if (key === "TICK") {
+                    var cores = []
+                    for (var i = 0; i < dataProc.pendingCoreLines.length; i++) {
+                        var item = dataProc.pendingCoreLines[i]
+                        root.updateCore(i, item[0], item[1], cores)
+                    }
+                    root.coreData = cores
+
+                    root.updateNetwork(
+                        dataProc.netRx,
+                        dataProc.netTx,
+                        dataProc.netIface
+                    )
+                    netGraph.appendSample(root.netDown, root.netUp)
+
+                    // Clear per-run temporary values.
+                    dataProc.pendingCoreLines = []
+                    dataProc.netRx = 0
+                    dataProc.netTx = 0
+                    dataProc.netIface = ""
                 }
             }
         }
+
+        property var pendingCoreLines: []
+        property real netRx: 0
+        property real netTx: 0
+        property string netIface: ""
+
+        onExited: {
+            pendingCoreLines = []
+            netRx = 0
+            netTx = 0
+            netIface = ""
+        }
     }
-    
+
+    Timer {
+        id: pollTimer
+
+        interval: root.pollInterval
+        repeat: true
+        running: root._open
+
+        onTriggered: {
+            if (!dataProc.running) {
+                dataProc.pendingCoreLines = []
+                dataProc.netRx = 0
+                dataProc.netTx = 0
+                dataProc.netIface = ""
+
+                dataProc.running = true
+            }
+        }
+
+        // Ketika panel ditutup, hentikan proses yang sedang berjalan.
+        onRunningChanged: {
+            if (!running) {
+                if (dataProc.running)
+                    dataProc.running = false
+
+                if (wifiProc.running)
+                    wifiProc.running = false
+
+                dataProc.pendingCoreLines = []
+                dataProc.netRx = 0
+                dataProc.netTx = 0
+                dataProc.netIface = ""
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Wi-Fi action
+    // ---------------------------------------------------------------------
+    Process {
+        id: wifiProc
+        running: false
+        command: ["nmcli", "radio", "wifi", root.wifiOn ? "off" : "on"]
+    }
+
+    // ---------------------------------------------------------------------
+    // Network graph history: fixed-size arrays (40 samples maximum).
+    // ---------------------------------------------------------------------
+    Item {
+        id: netGraph
+        property var downHistory: []
+        property var upHistory: []
+        property real peakVal: 1
+
+        function appendSample(down, up) {
+            var downCopy = downHistory.slice(0)
+            var upCopy = upHistory.slice(0)
+
+            downCopy.push(down)
+            upCopy.push(up)
+
+            if (downCopy.length > 40) downCopy.shift()
+            if (upCopy.length > 40) upCopy.shift()
+
+            downHistory = downCopy
+            upHistory = upCopy
+
+            var peak = 1
+            for (var i = 0; i < downCopy.length; i++)
+                peak = Math.max(peak, downCopy[i], upCopy[i])
+            peakVal = peak
+            graphCanvas.requestPaint()
+        }
+
+        Component.onCompleted: {
+            var down = []
+            var up = []
+            for (var i = 0; i < 40; i++) {
+                down.push(0)
+                up.push(0)
+            }
+            downHistory = down
+            upHistory = up
+        }
+
+    }
+
+    // ---------------------------------------------------------------------
+    // Sliding panel
+    // ---------------------------------------------------------------------
     Item {
         id: slidingContainer
         anchors.left: parent.left
@@ -256,10 +464,7 @@ PanelWindow {
             NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
         }
 
-        // ══════════════════════════════════════════════════════════════════
-        // JAMBUL / MOHAWK TAB — paling atas dari container, ikut slide
-        // Shape:   _______/------\_______
-        // ══════════════════════════════════════════════════════════════════
+        // Top center tab
         Item {
             id: pullTab
             width: 280
@@ -272,78 +477,62 @@ PanelWindow {
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.clearRect(0, 0, width, height)
-
-                    var W = width, H = height
-                    // Jambul shape: flat di ujung kiri-kanan,
-                    // naik ke atas di tengah dengan sudut tajam (angular, bukan curve)
-                    var rampW = 36   // lebar miring kiri/kanan
-                    var topH  = H    // tinggi total
+                    var ramp = 36
 
                     ctx.beginPath()
-                    ctx.moveTo(0, H)                        // bawah kiri
-                    ctx.lineTo(0, H)
-                    ctx.lineTo(rampW, 0)                    // miring naik kiri
-                    ctx.lineTo(W - rampW, 0)                // flat atas
-                    ctx.lineTo(W, H)                        // miring turun kanan
+                    ctx.moveTo(0, height)
+                    ctx.lineTo(ramp, 0)
+                    ctx.lineTo(width - ramp, 0)
+                    ctx.lineTo(width, height)
                     ctx.closePath()
                     ctx.fillStyle = "#24273a"
                     ctx.fill()
 
-                    // Garis tepi atas (silhouette jambul)
                     ctx.beginPath()
-                    ctx.moveTo(0, H)
-                    ctx.lineTo(rampW, 0)
-                    ctx.lineTo(W - rampW, 0)
-                    ctx.lineTo(W, H)
+                    ctx.moveTo(0, height)
+                    ctx.lineTo(ramp, 0)
+                    ctx.lineTo(width - ramp, 0)
+                    ctx.lineTo(width, height)
                     ctx.strokeStyle = "#363a4f"
                     ctx.lineWidth = 1.5
                     ctx.stroke()
 
-                    // Garis accent dalam (panel line paralel)
                     ctx.beginPath()
-                    ctx.moveTo(rampW + 6, 4)
-                    ctx.lineTo(W - rampW - 6, 4)
+                    ctx.moveTo(ramp + 6, 4)
+                    ctx.lineTo(width - ramp - 6, 4)
                     ctx.strokeStyle = "#0f2a44"
                     ctx.lineWidth = 1
                     ctx.stroke()
 
-                    // Corner brackets kiri
-                    ctx.beginPath()
-                    ctx.moveTo(rampW + 2, 2)
-                    ctx.lineTo(rampW + 12, 2)
-                    ctx.moveTo(rampW + 2, 2)
-                    ctx.lineTo(rampW + 2, 10)
                     ctx.strokeStyle = "#2a6aaa"
                     ctx.lineWidth = 1
-                    ctx.stroke()
-
-                    // Corner brackets kanan
                     ctx.beginPath()
-                    ctx.moveTo(W - rampW - 2, 2)
-                    ctx.lineTo(W - rampW - 12, 2)
-                    ctx.moveTo(W - rampW - 2, 2)
-                    ctx.lineTo(W - rampW - 2, 10)
-                    ctx.strokeStyle = "#2a6aaa"
-                    ctx.lineWidth = 1
+                    ctx.moveTo(ramp + 2, 2)
+                    ctx.lineTo(ramp + 12, 2)
+                    ctx.moveTo(ramp + 2, 2)
+                    ctx.lineTo(ramp + 2, 10)
+                    ctx.moveTo(width - ramp - 2, 2)
+                    ctx.lineTo(width - ramp - 12, 2)
+                    ctx.moveTo(width - ramp - 2, 2)
+                    ctx.lineTo(width - ramp - 2, 10)
                     ctx.stroke()
                 }
             }
 
-            // Label + indicator
             Row {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: 4
                 spacing: 10
 
-                // Blinking status dot
                 Rectangle {
-                    width: 5; height: 5
+                    width: 5
+                    height: 5
                     anchors.verticalCenter: parent.verticalCenter
-                    color: root.vpnActive ? "#a6da95" : "#ed8796"
+                    color: "#8aadf4"
                     SequentialAnimation on opacity {
                         loops: Animation.Infinite
                         NumberAnimation { to: 0.2; duration: 600 }
-                        NumberAnimation { to: 1.0; duration: 600 }
+                        NumberAnimation { to: 1; duration: 600 }
                     }
                 }
 
@@ -356,9 +545,8 @@ PanelWindow {
                     font.weight: Font.Bold
                 }
 
-                // CPU quick readout
                 Text {
-                    text: root.batPct + "%"
+                    text: root.batPct >= 0 ? root.batPct + "%" : "--"
                     font.pixelSize: 10
                     color: "#2a7acc"
                     font.family: "monospace"
@@ -366,14 +554,10 @@ PanelWindow {
                 }
 
                 Rectangle {
-                    width: 5; height: 5
+                    width: 5
+                    height: 5
                     anchors.verticalCenter: parent.verticalCenter
-                    color: root.vpnActive ? "#a6da95" : "#ed8796"
-                    SequentialAnimation on opacity {
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 0.2; duration: 800 }
-                        NumberAnimation { to: 1.0; duration: 800 }
-                    }
+                    color: "#8aadf4"
                 }
             }
 
@@ -392,44 +576,37 @@ PanelWindow {
             anchors.bottom: parent.bottom
             clip: true
 
-            // Angular top bevel — sudut tajam kiri kanan
             Canvas {
                 id: topBevel
                 anchors.top: parent.top
                 width: parent.width
                 height: 22
+
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.clearRect(0, 0, width, height)
-                    var bev = 22
+                    var bevel = 22
+
                     ctx.beginPath()
                     ctx.moveTo(0, height)
-                    ctx.lineTo(bev, 0)
-                    ctx.lineTo(width - bev, 0)
+                    ctx.lineTo(bevel, 0)
+                    ctx.lineTo(width - bevel, 0)
                     ctx.lineTo(width, height)
                     ctx.closePath()
                     ctx.fillStyle = "#24273a"
                     ctx.fill()
 
-                    // Top line
                     ctx.beginPath()
-                    ctx.moveTo(bev, 0)
-                    ctx.lineTo(width - bev, 0)
+                    ctx.moveTo(bevel, 0)
+                    ctx.lineTo(width - bevel, 0)
                     ctx.strokeStyle = "#363a4f"
                     ctx.lineWidth = 1.5
                     ctx.stroke()
 
-                    // Miring kiri
                     ctx.beginPath()
                     ctx.moveTo(0, height)
-                    ctx.lineTo(bev, 0)
-                    ctx.strokeStyle = "#363a4f"
-                    ctx.lineWidth = 1
-                    ctx.stroke()
-
-                    // Miring kanan
-                    ctx.beginPath()
-                    ctx.moveTo(width - bev, 0)
+                    ctx.lineTo(bevel, 0)
+                    ctx.moveTo(width - bevel, 0)
                     ctx.lineTo(width, height)
                     ctx.strokeStyle = "#363a4f"
                     ctx.lineWidth = 1
@@ -437,7 +614,6 @@ PanelWindow {
                 }
             }
 
-            // Main body — full width panel
             Rectangle {
                 anchors.top: topBevel.bottom
                 anchors.topMargin: -1
@@ -448,36 +624,36 @@ PanelWindow {
                 border.color: "#363a4f"
                 border.width: 1
 
-                // Thin accent line top
                 Rectangle {
                     anchors.top: parent.top
-                    anchors.left: parent.left; anchors.right: parent.right
-                    height: 1; color: "#a5adcb"; opacity: 0.5
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: "#a5adcb"
+                    opacity: 0.5
                 }
+
                 Row {
                     anchors.fill: parent
                     anchors.margins: 16
                     anchors.topMargin: 10
                     spacing: 0
 
-                    // ════════════════════════════════════════════════
-                    // KIRI — Wifi / Bluetooth / quick toggles 
-                    // ════════════════════════════════════════════════
+                    // -----------------------------------------------------
+                    // LEFT: Wi-Fi
+                    // -----------------------------------------------------
                     Column {
                         width: 130
                         height: parent.height
                         spacing: 10
 
-                        // WIFI button — gede, angular
                         Rectangle {
-                            id: wifiBtn
                             width: parent.width
                             height: 62
                             color: root.wifiOn ? "#071a0e" : "#070d1a"
                             border.color: root.wifiOn ? "#a6da95" : "#363a4f"
                             border.width: 1
 
-                            // Angular cut sudut kanan atas
                             Canvas {
                                 anchors.fill: parent
                                 onPaint: {
@@ -489,7 +665,6 @@ PanelWindow {
                                     ctx.strokeStyle = root.wifiOn ? "#a6da95" : "#363a4f"
                                     ctx.lineWidth = 1
                                     ctx.stroke()
-                                    // Fill corner cut
                                     ctx.beginPath()
                                     ctx.moveTo(width - 10, 0)
                                     ctx.lineTo(width, 0)
@@ -504,29 +679,31 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 spacing: 4
 
-                                // Wifi arc indicator
                                 Canvas {
-                                    width: 36; height: 28
+                                    width: 36
+                                    height: 28
                                     anchors.horizontalCenter: parent.horizontalCenter
+
                                     onPaint: {
                                         var ctx = getContext("2d")
                                         ctx.clearRect(0, 0, width, height)
-                                        var cx = width / 2, cy = height - 2
+                                        var cx = width / 2
+                                        var cy = height - 2
                                         var active = root.wifiOn
                                         var arcs = [
-                                            { r: 6,  sw: 2.5, col: active ? "#a6da95" : "#1a3a2a" },
-                                            { r: 13, sw: 2,   col: active ? "#1aaa55" : "#112918" },
+                                            { r: 6, sw: 2.5, col: active ? "#a6da95" : "#1a3a2a" },
+                                            { r: 13, sw: 2, col: active ? "#1aaa55" : "#112918" },
                                             { r: 20, sw: 1.5, col: active ? "#118844" : "#0a1e12" }
                                         ]
-                                        arcs.forEach(function(a) {
+
+                                        for (var i = 0; i < arcs.length; i++) {
                                             ctx.beginPath()
-                                            ctx.arc(cx, cy, a.r, Math.PI * 1.15, Math.PI * 1.85)
-                                            ctx.strokeStyle = a.col
-                                            ctx.lineWidth = a.sw
-                                            ctx.lineCap = "butt"
+                                            ctx.arc(cx, cy, arcs[i].r, Math.PI * 1.15, Math.PI * 1.85)
+                                            ctx.strokeStyle = arcs[i].col
+                                            ctx.lineWidth = arcs[i].sw
                                             ctx.stroke()
-                                        })
-                                        // dot
+                                        }
+
                                         ctx.beginPath()
                                         ctx.arc(cx, cy, 2.5, 0, Math.PI * 2)
                                         ctx.fillStyle = active ? "#22ff88" : "#1a4a2a"
@@ -535,7 +712,7 @@ PanelWindow {
                                 }
 
                                 Text {
-                                    text: root.wifiOn ? "CONNECTED" : "WIFI OFF"
+                                    text: root.wifiOn ? "WIFI ON" : "WIFI OFF"
                                     font.pixelSize: 9
                                     color: root.wifiOn ? "#a6da95" : "#2a4a3a"
                                     font.family: "monospace"
@@ -547,164 +724,137 @@ PanelWindow {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-
-                                property real pressY: 0
-                                property bool dragging: false
-
-                                onPressed: (mouse) => {
-                                    pressY = mouse.y
-                                    dragging = false
-                                }
-
-                                onPositionChanged: (mouse) => {
-                                    if (Math.abs(mouse.y - pressY) > 10) dragging = true
-                                }
-
-                                onReleased: (mouse) => {
-                                    if (dragging && mouse.y - pressY > 30) {
-                                        root.close()
-                                    } else if (!dragging) {
-                                        nmcliProc.command = ["nmcli", "radio", "wifi", root.wifiOn ? "off" : "on"]
-                                        nmcliProc.running = false
-                                        nmcliProc.running = true
+                                onClicked: {
+                                    if (!wifiProc.running) {
+                                        wifiProc.command = [
+                                            "nmcli", "radio", "wifi",
+                                            root.wifiOn ? "off" : "on"
+                                        ]
+                                        wifiProc.running = true
                                     }
-                                    dragging = false
                                 }
                             }
                         }
 
-                        // BLUETOOTH button — gede, angular
                         Rectangle {
-                            id: btBtn
                             width: parent.width
                             height: 62
-                            color: root.btOn ? "#0a071e" : "#070d1a"
-                            border.color: root.btOn ? "#c6a0f6" : "#363a4f"
+                            color: "#070d1a"
+                            border.color: "#363a4f"
                             border.width: 1
-
-                            Canvas {
-                                anchors.fill: parent
-                                onPaint: {
-                                    var ctx = getContext("2d")
-                                    ctx.clearRect(0, 0, width, height)
-                                    ctx.beginPath()
-                                    ctx.moveTo(width - 10, 0)
-                                    ctx.lineTo(width, 10)
-                                    ctx.strokeStyle = root.btOn ? "#c6a0f6" : "#363a4f"
-                                    ctx.lineWidth = 1
-                                    ctx.stroke()
-                                    ctx.beginPath()
-                                    ctx.moveTo(width - 10, 0)
-                                    ctx.lineTo(width, 0)
-                                    ctx.lineTo(width, 10)
-                                    ctx.closePath()
-                                    ctx.fillStyle = "#24273a"
-                                    ctx.fill()
-                                }
-                            }
 
                             Column {
                                 anchors.centerIn: parent
-                                spacing: 4
+                                spacing: 5
 
-                                // Bluetooth symbol (manual path)
-                                Canvas {
-                                    width: 20; height: 32
+                                Text {
+                                    text: root.batPct >= 0 ? root.batPct + "%" : "N/A"
+                                    font.pixelSize: 21
+                                    color: root.batPct >= 0 && root.batPct < 20
+                                           ? "#ed8796" : "#8aadf4"
+                                    font.family: "monospace"
+                                    font.weight: Font.Bold
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    onPaint: {
-                                        var ctx = getContext("2d")
-                                        ctx.clearRect(0, 0, width, height)
-                                        var col = root.btOn ? "#c6a0f6" : "#2a2040"
-                                        ctx.strokeStyle = col
-                                        ctx.lineWidth = 2
-                                        ctx.lineCap = "round"
-                                        // vertical spine
-                                        ctx.beginPath()
-                                        ctx.moveTo(10, 2); ctx.lineTo(10, 30); ctx.stroke()
-                                        // top right diagonal
-                                        ctx.beginPath()
-                                        ctx.moveTo(10, 2); ctx.lineTo(18, 10); ctx.lineTo(10, 16); ctx.stroke()
-                                        // bottom right diagonal
-                                        ctx.beginPath()
-                                        ctx.moveTo(10, 30); ctx.lineTo(18, 22); ctx.lineTo(10, 16); ctx.stroke()
-                                        // top left
-                                        ctx.beginPath()
-                                        ctx.moveTo(10, 2); ctx.lineTo(2, 10); ctx.stroke()
-                                        // bottom left
-                                        ctx.beginPath()
-                                        ctx.moveTo(10, 30); ctx.lineTo(2, 22); ctx.stroke()
-                                    }
                                 }
 
                                 Text {
-                                    text: root.btOn ? "BT ON" : "BT OFF"
-                                    font.pixelSize: 9
-                                    color: root.btOn ? "#c6a0f6" : "#2a2040"
+                                    text: root.batStatus.toUpperCase()
+                                    font.pixelSize: 8
+                                    color: "#a5adcb"
                                     font.family: "monospace"
                                     font.letterSpacing: 1
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                             }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: root.btOn = !root.btOn
-                                cursorShape: Qt.PointingHandCursor
-                            }
                         }
 
-                        // Night mode + notif — compact row di bawah
-                        Row {
-                            spacing: 6
+                        Column {
+                            spacing: 5
                             width: parent.width
 
-                            Repeater {
-                                model: [
-                                    { lbl: "NIGHT", prop: "nightMode", col: "#c6a0f6" },
-                                    { lbl: "NOTIF", prop: "notifOn",   col: "#8aadf4" }
-                                ]
+                            Text {
+                                text: "SYSTEM STATUS"
+                                font.pixelSize: 8
+                                color: "#a5adcb"
+                                font.family: "monospace"
+                                font.letterSpacing: 1
+                            }
+
+                            Text {
+                                text: root.wifiOn ? "● NETWORK READY" : "● WIFI DISABLED"
+                                font.pixelSize: 8
+                                color: root.wifiOn ? "#a6da95" : "#ed8796"
+                                font.family: "monospace"
+                            }
+
+                            // Interval input
+                            Row {
+                                spacing: 6
+
+                                Text {
+                                    text: "POLL"
+                                    font.pixelSize: 8
+                                    color: "#a5adcb"
+                                    font.family: "monospace"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
                                 Rectangle {
-                                    width: (parent.parent.width - 6) / 2
-                                    height: 28
-                                    property bool isOn: index === 0 ? root.nightMode : root.notifOn
-                                    color: isOn ? "#0a0718" : "#070d1a"
-                                    border.color: isOn ? modelData.col : "#363a4f"
+                                    width: 48
+                                    height: 22
+                                    color: "#1e2030"
+                                    border.color: pollInput.activeFocus ? "#8aadf4" : "#363a4f"
                                     border.width: 1
-                                    Column {
-                                        anchors.centerIn: parent
-                                        spacing: 2
-                                        Rectangle {
-                                            width: 14; height: 6
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            color: isOn ? Qt.rgba(
-                                                parseInt(modelData.col.slice(1,3),16)/255,
-                                                parseInt(modelData.col.slice(3,5),16)/255,
-                                                parseInt(modelData.col.slice(5,7),16)/255, 0.25) : "#070d1a"
-                                            border.color: isOn ? modelData.col : "#363a4f"
-                                            border.width: 1
-                                            Rectangle {
-                                                x: isOn ? 7 : 1
-                                                width: 4; height: 4
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                color: isOn ? modelData.col : "#2a3a4a"
-                                                Behavior on x { NumberAnimation { duration: 100 } }
-                                            }
-                                        }
-                                        Text {
-                                            text: modelData.lbl
-                                            font.pixelSize: 7; color: isOn ? modelData.col : "#363a4f"
-                                            font.family: "monospace"; font.letterSpacing: 1
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                        }
-                                    }
-                                    MouseArea {
+
+                                    TextInput {
+                                        id: pollInput
+
                                         anchors.fill: parent
-                                        onClicked: {
-                                            if (index === 0) root.nightMode = !root.nightMode
-                                            else root.notifOn = !root.notifOn
+                                        anchors.margins: 4
+
+                                        text: String(root.pollInterval / 1000)
+
+                                        color: "#8aadf4"
+                                        font.pixelSize: 9
+                                        font.family: "monospace"
+
+                                        horizontalAlignment: TextInput.AlignHCenter
+                                        verticalAlignment: TextInput.AlignVCenter
+
+                                        selectByMouse: true
+                                        activeFocusOnPress: true
+                                        inputMethodHints: Qt.ImhDigitsOnly
+
+                                        validator: DoubleValidator {
+                                            bottom: 0.1
+                                            top: 300.0
+                                            decimals: 2
+                                            notation: DoubleValidator.StandardNotation
                                         }
-                                        cursorShape: Qt.PointingHandCursor
+
+                                        onAccepted: {
+                                            var seconds = parseFloat(text)
+
+                                            if (!isNaN(seconds) && seconds >= 0.1 && seconds <= 300)
+                                                root.pollInterval = Math.round(seconds * 1000)
+
+                                            text = (root.pollInterval / 1000).toFixed(2)
+                                            focus = false
+                                        }
+
+                                        onActiveFocusChanged: {
+                                            if (!activeFocus)
+                                                text = (root.pollInterval / 1000).toString()
+                                        }
                                     }
+                                }
+
+                                Text {
+                                    text: "SEC"
+                                    font.pixelSize: 8
+                                    color: "#a5adcb"
+                                    font.family: "monospace"
+                                    anchors.verticalCenter: parent.verticalCenter
                                 }
                             }
                         }
@@ -712,166 +862,179 @@ PanelWindow {
 
                     // Separator
                     Item {
-                        width: 20; height: parent.height
+                        width: 20
+                        height: parent.height
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 1; height: parent.height - 16
-                            color: "#24273a"
+                            width: 1
+                            height: parent.height - 16
+                            color: "#363a4f"
                         }
                     }
 
-                    // ════════════════════════════════════════════════
-                    // TENGAH-KIRI — CPU cores + speedometer CPU gede
-                    // ════════════════════════════════════════════════
+                    // -----------------------------------------------------
+                    // CENTER LEFT: CPU gauge and cores
+                    // -----------------------------------------------------
                     Column {
                         width: 220
                         height: parent.height
                         spacing: 8
 
-                        // Big CPU speedometer
                         Item {
                             width: parent.width
                             height: 90
-                            anchors.horizontalCenter: parent.horizontalCenter
 
                             Canvas {
                                 anchors.fill: parent
                                 property real pct: root.cpuPct / 100
                                 onPctChanged: requestPaint()
+
                                 onPaint: {
                                     var ctx = getContext("2d")
                                     ctx.clearRect(0, 0, width, height)
-                                    var cx = width / 2, cy = height - 14, r = 70
+                                    var cx = width / 2
+                                    var cy = height - 14
+                                    var radius = 70
+                                    var pct = Math.max(0, Math.min(1, root.cpuPct / 100))
 
-                                    // Outer ring track
                                     ctx.beginPath()
-                                    ctx.arc(cx, cy, r, Math.PI, 2 * Math.PI)
+                                    ctx.arc(cx, cy, radius, Math.PI, 2 * Math.PI)
                                     ctx.strokeStyle = "#363a4f"
                                     ctx.lineWidth = 10
-                                    ctx.lineCap = "butt"
                                     ctx.stroke()
 
-                                    // Segmented fill (mecha look — bukan satu arc mulus)
                                     var segments = 24
-                                    var startA = Math.PI
-                                    var totalA = Math.PI
-                                    var gap = 0.04
                                     for (var i = 0; i < segments; i++) {
-                                        var segStart = startA + (i / segments) * totalA + gap / 2
-                                        var segEnd   = startA + ((i + 1) / segments) * totalA - gap / 2
-                                        var filled = (i / segments) < pct
-                                        if (filled) {
-                                            var heat = i / segments
-                                            var r2 = Math.round(26 + heat * 180)
-                                            var g2 = Math.round(100 - heat * 80)
-                                            var b2 = Math.round(204 - heat * 180)
-                                            ctx.beginPath()
-                                            ctx.arc(cx, cy, r, segStart, segEnd)
-                                            ctx.strokeStyle = "rgb(" + r2 + "," + g2 + "," + b2 + ")"
-                                            ctx.lineWidth = 10
-                                            ctx.lineCap = "butt"
-                                            ctx.stroke()
-                                        }
+                                        if (i / segments >= pct) continue
+                                        var start = Math.PI + (i / segments) * Math.PI + 0.02
+                                        var end = Math.PI + ((i + 1) / segments) * Math.PI - 0.02
+                                        var heat = i / segments
+                                        var r = Math.round(26 + heat * 180)
+                                        var g = Math.round(100 - heat * 80)
+                                        var b = Math.round(204 - heat * 180)
+
+                                        ctx.beginPath()
+                                        ctx.arc(cx, cy, radius, start, end)
+                                        ctx.strokeStyle = "rgb(" + r + "," + g + "," + b + ")"
+                                        ctx.lineWidth = 10
+                                        ctx.stroke()
                                     }
 
-                                    // Tick marks
                                     for (var t = 0; t <= 10; t++) {
-                                        var tA = Math.PI + (t / 10) * Math.PI
-                                        var inner = t % 5 === 0 ? r - 14 : r - 9
+                                        var angle = Math.PI + (t / 10) * Math.PI
+                                        var inner = t % 5 === 0 ? radius - 14 : radius - 9
                                         ctx.beginPath()
-                                        ctx.moveTo(cx + (r + 2) * Math.cos(tA), cy + (r + 2) * Math.sin(tA))
-                                        ctx.lineTo(cx + inner * Math.cos(tA), cy + inner * Math.sin(tA))
+                                        ctx.moveTo(cx + (radius + 2) * Math.cos(angle),
+                                                   cy + (radius + 2) * Math.sin(angle))
+                                        ctx.lineTo(cx + inner * Math.cos(angle),
+                                                   cy + inner * Math.sin(angle))
                                         ctx.strokeStyle = "#363a4f"
                                         ctx.lineWidth = t % 5 === 0 ? 1.5 : 0.8
                                         ctx.stroke()
                                     }
 
-                                    // Center fill
                                     ctx.beginPath()
-                                    ctx.arc(cx, cy, r - 16, 0, 2 * Math.PI)
+                                    ctx.arc(cx, cy, radius - 16, 0, Math.PI * 2)
                                     ctx.fillStyle = "#1e2030"
                                     ctx.fill()
 
-                                    // Needle
-                                    var nA = Math.PI + pct * Math.PI
-                                    var nLen = r - 20
+                                    var needle = Math.PI + pct * Math.PI
                                     ctx.beginPath()
                                     ctx.moveTo(cx, cy)
-                                    ctx.lineTo(cx + nLen * Math.cos(nA), cy + nLen * Math.sin(nA))
+                                    ctx.lineTo(cx + (radius - 20) * Math.cos(needle),
+                                               cy + (radius - 20) * Math.sin(needle))
                                     ctx.strokeStyle = "#ed8796"
                                     ctx.lineWidth = 2
-                                    ctx.lineCap = "round"
                                     ctx.stroke()
-                                    // Needle pivot
+
                                     ctx.beginPath()
                                     ctx.arc(cx, cy, 5, 0, Math.PI * 2)
                                     ctx.fillStyle = "#ed8796"
                                     ctx.fill()
-                                    ctx.beginPath()
-                                    ctx.arc(cx, cy, 2, 0, Math.PI * 2)
-                                    ctx.fillStyle = "#24273a"
-                                    ctx.fill()
                                 }
                             }
 
-                            // Center text
                             Column {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 18
                                 spacing: 0
+
                                 Text {
                                     text: root.cpuPct + "%"
-                                    font.pixelSize: 22; color: "#cad3f5"
-                                    font.family: "monospace"; font.weight: Font.Bold
+                                    font.pixelSize: 22
+                                    color: "#cad3f5"
+                                    font.family: "monospace"
+                                    font.weight: Font.Bold
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
+
                                 Text {
                                     text: "CPU"
-                                    font.pixelSize: 9; color: "#a5adcb"
-                                    font.family: "monospace"; font.letterSpacing: 3
+                                    font.pixelSize: 9
+                                    color: "#a5adcb"
+                                    font.family: "monospace"
+                                    font.letterSpacing: 3
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                             }
                         }
 
-                        // Per-core bars
                         Grid {
                             width: parent.width
                             columns: root.coreData.length > 8 ? 2 : 1
                             spacing: 3
+
                             Repeater {
                                 model: root.coreData.length
+
                                 Row {
                                     spacing: 4
-                                    width: root.coreData.length > 8 ? (parent.width / 2) - 2 : parent.width
-                                    property int coreVal: (root.coreData && index < root.coreData.length) ? (root.coreData[index] || 0) : 0
+                                    width: root.coreData.length > 8
+                                           ? (parent.width / 2) - 2 : parent.width
+
+                                    property int coreVal: root.coreData[index] || 0
+
                                     Text {
                                         text: "C" + index
-                                        font.pixelSize: 8; color: "#a5adcb"
+                                        font.pixelSize: 8
+                                        color: "#a5adcb"
                                         width: root.coreData.length > 8 ? 18 : 16
                                         font.family: "monospace"
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
+
                                     Item {
-                                        width: parent.width - (root.coreData.length > 8 ? 18 : 16) - 30 - 8; height: 8
+                                        width: parent.width
+                                               - (root.coreData.length > 8 ? 18 : 16)
+                                               - 36
+                                        height: 8
                                         anchors.verticalCenter: parent.verticalCenter
-                                        Rectangle { anchors.fill: parent; color: "#1e2030"; border.color: "#363a4f"; border.width: 1 }
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            color: "#1e2030"
+                                            border.color: "#363a4f"
+                                            border.width: 1
+                                        }
+
                                         Rectangle {
                                             width: parent.width * parent.parent.coreVal / 100
                                             height: parent.height
-                                            color: parent.parent.coreVal > 80 ? "#ed8796" : parent.parent.coreVal > 50 ? "#eed49f" : "#8aadf4"
+                                            color: parent.parent.coreVal > 80 ? "#ed8796"
+                                                   : parent.parent.coreVal > 50 ? "#eed49f"
+                                                   : "#8aadf4"
+                                            Behavior on width {
+                                                NumberAnimation { duration: 650 }
+                                            }
                                         }
                                     }
-                                    Rectangle {
-                                        width: parent.width * parent.parent.coreVal / 100
-                                        height: parent.height
-                                        color: parent.parent.coreVal > 80 ? "#ed8796" : parent.parent.coreVal > 50 ? "#eed49f" : "#8aadf4"
-                                        Behavior on width { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-                                    }
+
                                     Text {
                                         text: parent.coreVal + "%"
-                                        font.pixelSize: 8; color: "#a5adcb"; width: 28
+                                        font.pixelSize: 8
+                                        color: "#a5adcb"
+                                        width: 28
                                         horizontalAlignment: Text.AlignRight
                                         font.family: "monospace"
                                         anchors.verticalCenter: parent.verticalCenter
@@ -883,109 +1046,143 @@ PanelWindow {
 
                     // Separator
                     Item {
-                        width: 20; height: parent.height
+                        width: 20
+                        height: parent.height
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 1; height: parent.height - 16
-                            color: "#24273a"
+                            width: 1
+                            height: parent.height - 16
+                            color: "#363a4f"
                         }
                     }
 
-                    // ════════════════════════════════════════════════
-                    // TENGAH — RAM gauge + temps acak campur
-                    // ════════════════════════════════════════════════
+                    // -----------------------------------------------------
+                    // CENTER: RAM, temperature, disk and system information
+                    // -----------------------------------------------------
                     Column {
                         width: 160
                         height: parent.height
                         spacing: 8
 
-                        // RAM arc gauge
                         Item {
-                            width: parent.width; height: 100
+                            width: parent.width
+                            height: 100
+
                             Canvas {
                                 anchors.fill: parent
                                 property real pct: root.ramPct / 100
                                 onPctChanged: requestPaint()
+
                                 onPaint: {
                                     var ctx = getContext("2d")
                                     ctx.clearRect(0, 0, width, height)
-                                    var cx = width / 2, cy = height / 2 + 10, r = 44
+                                    var cx = width / 2
+                                    var cy = height / 2 + 10
+                                    var radius = 44
+                                    var pct = Math.max(0, Math.min(1, root.ramPct / 100))
+                                    var start = Math.PI * 0.7
+                                    var total = Math.PI * 1.6
+                                    var segments = 18
 
-                                    // Track
                                     ctx.beginPath()
-                                    ctx.arc(cx, cy, r, Math.PI * 0.7, Math.PI * 2.3)
-                                    ctx.strokeStyle = "#363a4f"; ctx.lineWidth = 8; ctx.lineCap = "butt"; ctx.stroke()
+                                    ctx.arc(cx, cy, radius, start, start + total)
+                                    ctx.strokeStyle = "#363a4f"
+                                    ctx.lineWidth = 8
+                                    ctx.stroke()
 
-                                    // Fill — segmented
-                                    var segs = 18, sA = Math.PI * 0.7, tA = Math.PI * 1.6
-                                    for (var i = 0; i < segs; i++) {
-                                        if ((i / segs) >= pct) continue
+                                    for (var i = 0; i < segments; i++) {
+                                        if (i / segments >= pct) continue
                                         ctx.beginPath()
-                                        ctx.arc(cx, cy, r, sA + (i/segs)*tA + 0.04, sA + ((i+1)/segs)*tA - 0.04)
-                                        ctx.strokeStyle = pct > 0.85 ? "#cc2244" : "#a6da95"
-                                        ctx.lineWidth = 8; ctx.lineCap = "butt"; ctx.stroke()
+                                        ctx.arc(cx, cy, radius,
+                                                start + (i / segments) * total + 0.04,
+                                                start + ((i + 1) / segments) * total - 0.04)
+                                        ctx.strokeStyle = pct > 0.85 ? "#ed8796" : "#a6da95"
+                                        ctx.lineWidth = 8
+                                        ctx.stroke()
                                     }
 
-                                    // Inner
                                     ctx.beginPath()
-                                    ctx.arc(cx, cy, r - 12, 0, Math.PI * 2)
-                                    ctx.fillStyle = "#1e2030"; ctx.fill()
+                                    ctx.arc(cx, cy, radius - 12, 0, Math.PI * 2)
+                                    ctx.fillStyle = "#1e2030"
+                                    ctx.fill()
                                 }
                             }
+
                             Column {
                                 anchors.centerIn: parent
                                 anchors.verticalCenterOffset: 10
                                 spacing: 1
+
                                 Text {
                                     text: root.ramPct + "%"
-                                    font.pixelSize: 18; color: "#cad3f5"
-                                    font.family: "monospace"; font.weight: Font.Bold
+                                    font.pixelSize: 18
+                                    color: "#cad3f5"
+                                    font.family: "monospace"
+                                    font.weight: Font.Bold
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
+
                                 Text {
                                     text: root.ramUsedGb + "/" + root.ramTotalGb + "GB"
-                                    font.pixelSize: 8; color: "#a5adcb"
+                                    font.pixelSize: 8
+                                    color: "#a5adcb"
                                     font.family: "monospace"
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
+
                                 Text {
                                     text: "MEM"
-                                    font.pixelSize: 8; color: "#a5adcb"
-                                    font.family: "monospace"; font.letterSpacing: 2
+                                    font.pixelSize: 8
+                                    color: "#a5adcb"
+                                    font.family: "monospace"
+                                    font.letterSpacing: 2
                                     anchors.horizontalCenter: parent.horizontalCenter
                                 }
                             }
                         }
 
-                        // Temps + disk acak campur
                         Column {
-                            width: parent.width; spacing: 4
+                            width: parent.width
+                            spacing: 4
 
-                            // CPU temp + GPU temp side by side gede
                             Row {
-                                spacing: 6; width: parent.width
+                                spacing: 6
+                                width: parent.width
+
                                 Repeater {
                                     model: [
                                         { lbl: "CPU", val: root.tmpCpu, danger: 85 },
                                         { lbl: "GPU", val: root.tmpGpu, danger: 90 }
                                     ]
+
                                     Rectangle {
-                                        width: (parent.parent.width - 6) / 2; height: 44
+                                        width: (parent.parent.width - 6) / 2
+                                        height: 44
                                         color: "#1e2030"
-                                        border.color: modelData.val > modelData.danger ? "#ed8796" : "#363a4f"
+                                        border.color: modelData.val > modelData.danger
+                                                      ? "#ed8796" : "#363a4f"
                                         border.width: 1
+
                                         Column {
-                                            anchors.centerIn: parent; spacing: 2
+                                            anchors.centerIn: parent
+                                            spacing: 2
+
                                             Text {
-                                                text: modelData.val + "°"
-                                                font.pixelSize: 18; color: modelData.val > modelData.danger ? "#ed8796" : "#cc7722"
-                                                font.family: "monospace"; font.weight: Font.Bold
+                                                text: modelData.val > 0 ? modelData.val + "°" : "--"
+                                                font.pixelSize: 18
+                                                color: modelData.val > modelData.danger
+                                                       ? "#ed8796" : "#cc7722"
+                                                font.family: "monospace"
+                                                font.weight: Font.Bold
                                                 anchors.horizontalCenter: parent.horizontalCenter
                                             }
+
                                             Text {
                                                 text: modelData.lbl + ".TMP"
-                                                font.pixelSize: 7; color: "#a5adcb"
-                                                font.family: "monospace"; font.letterSpacing: 1
+                                                font.pixelSize: 7
+                                                color: "#a5adcb"
+                                                font.family: "monospace"
+                                                font.letterSpacing: 1
                                                 anchors.horizontalCenter: parent.horizontalCenter
                                             }
                                         }
@@ -993,21 +1190,58 @@ PanelWindow {
                                 }
                             }
 
-                            // DISK bar
                             Column {
-                                width: parent.width; spacing: 2
+                                width: parent.width
+                                spacing: 2
+
                                 Row {
                                     spacing: 4
-                                    Text { text: "DISK"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace"; font.letterSpacing: 2 }
-                                    Text { text: root.diskPct + "%"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
-                                    Text { text: "   SWAP"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace"; font.letterSpacing: 2 }
-                                    Text { text: root.swapPct + "%"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
+
+                                    Text {
+                                        text: "DISK"
+                                        font.pixelSize: 8
+                                        color: "#a5adcb"
+                                        font.family: "monospace"
+                                        font.letterSpacing: 2
+                                    }
+
+                                    Text {
+                                        text: root.diskPct + "%"
+                                        font.pixelSize: 8
+                                        color: "#a5adcb"
+                                        font.family: "monospace"
+                                    }
+
+                                    Text {
+                                        text: " SWAP"
+                                        font.pixelSize: 8
+                                        color: "#a5adcb"
+                                        font.family: "monospace"
+                                        font.letterSpacing: 2
+                                    }
+
+                                    Text {
+                                        text: root.swapPct + "%"
+                                        font.pixelSize: 8
+                                        color: "#a5adcb"
+                                        font.family: "monospace"
+                                    }
                                 }
+
                                 Item {
-                                    width: parent.width; height: 8
-                                    Rectangle { anchors.fill: parent; color: "#1e2030"; border.color: "#363a4f"; border.width: 1 }
+                                    width: parent.width
+                                    height: 8
+
                                     Rectangle {
-                                        width: parent.width * root.diskPct / 100; height: parent.height
+                                        anchors.fill: parent
+                                        color: "#1e2030"
+                                        border.color: "#363a4f"
+                                        border.width: 1
+                                    }
+
+                                    Rectangle {
+                                        width: parent.width * root.diskPct / 100
+                                        height: parent.height
                                         color: "#eed49f"
                                     }
                                 }
@@ -1021,7 +1255,6 @@ PanelWindow {
                                 Text { text: root.diskWrite + " KB/s"; font.pixelSize: 8; color: "#eed49f"; font.family: "monospace" }
                             }
 
-                            // Load avg + uptime inline
                             Row {
                                 spacing: 8
                                 Text { text: "LOAD"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
@@ -1042,248 +1275,206 @@ PanelWindow {
 
                     // Separator
                     Item {
-                        width: 20; height: parent.height
+                        width: 20
+                        height: parent.height
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 1; height: parent.height - 16
-                            color: "#24273a"
+                            width: 1
+                            height: parent.height - 16
+                            color: "#363a4f"
                         }
                     }
 
-                    // ════════════════════════════════════════════════
-                    // RIGHT — Network traffic + Connection + VPN status
-                    // ════════════════════════════════════════════════
+                    // -----------------------------------------------------
+                    // RIGHT: Network graph and interface information
+                    // -----------------------------------------------------
                     Column {
-                        width: parent.width - 130 - 170 - 160 - 20*3 - 20
+                        width: parent.width - 130 - 220 - 160 - 20 * 3 - 20
                         height: parent.height
                         spacing: 6
 
-                        // ── NET GRAPH ─────────────────────────────────────────────
                         Item {
+                            id: graphArea
                             width: parent.width
                             height: 100
 
-                            // Rolling history
-                            property var downHistory: []
-                            property var upHistory:   []
-                            property real peakVal:    1
-
-                            onWidthChanged: canvas.requestPaint()
-
-                            Component.onCompleted: {
-                                for (var i = 0; i < 40; i++) {
-                                    downHistory.push(0)
-                                    upHistory.push(0)
-                                }
-                            }
-
-                            Connections {
-                                target: root
-                                function onNetDownChanged() {
-                                    var h = netGraph.downHistory
-                                    h.push(root.netDown)
-                                    if (h.length > 40) h.shift()
-                                    netGraph.downHistory = h
-
-                                    var peak = 1
-                                    for (var i = 0; i < h.length; i++) peak = Math.max(peak, h[i])
-                                    for (var j = 0; j < netGraph.upHistory.length; j++) peak = Math.max(peak, netGraph.upHistory[j])
-                                    netGraph.peakVal = peak
-                                    canvas.requestPaint()
-                                }
-                                function onNetUpChanged() {
-                                    var h = netGraph.upHistory
-                                    h.push(root.netUp)
-                                    if (h.length > 40) h.shift()
-                                    netGraph.upHistory = h
-                                    canvas.requestPaint()
-                                }
-                            }
-
-                            id: netGraph
-
                             Canvas {
-                                id: canvas
+                                id: graphCanvas
                                 anchors.fill: parent
+
                                 onPaint: {
                                     var ctx = getContext("2d")
                                     ctx.clearRect(0, 0, width, height)
 
                                     var half = width / 2 - 2
                                     var peak = netGraph.peakVal
+                                    var down = netGraph.downHistory
+                                    var up = netGraph.upHistory
+                                    var barW = half / 40
 
-                                    // Grid lines
                                     for (var g = 1; g <= 4; g++) {
-                                        var gy = height - (g / 4) * height
+                                        var y = height - (g / 4) * height
                                         ctx.beginPath()
-                                        ctx.moveTo(0, gy); ctx.lineTo(width, gy)
+                                        ctx.moveTo(0, y)
+                                        ctx.lineTo(width, y)
                                         ctx.strokeStyle = "#1e2030"
                                         ctx.lineWidth = 1
                                         ctx.stroke()
                                     }
 
-                                    // Separator tengah
                                     ctx.beginPath()
-                                    ctx.moveTo(width/2, 0); ctx.lineTo(width/2, height)
-                                    ctx.strokeStyle = "#24273a"
+                                    ctx.moveTo(width / 2, 0)
+                                    ctx.lineTo(width / 2, height)
+                                    ctx.strokeStyle = "#363a4f"
                                     ctx.lineWidth = 1
                                     ctx.stroke()
 
-                                    var dh = netGraph.downHistory
-                                    var uh = netGraph.upHistory
-                                    var barW = half / 40
-
-                                    // DOWNLOAD — kiri
-                                    for (var i = 0; i < dh.length; i++) {
-                                        var bh = dh[i] > 0 ? Math.max(1, (dh[i] / peak) * height) : 0
-                                        var x = i * barW
-                                        ctx.fillStyle = Qt.rgba(0.13, 0.4, 0.8, 0.25 + (dh[i]/peak) * 0.65)
-                                        ctx.fillRect(x, height - bh, Math.max(1, barW - 1), bh)
+                                    for (var i = 0; i < down.length; i++) {
+                                        var bh = down[i] > 0
+                                                 ? Math.max(1, down[i] / peak * height) : 0
+                                        ctx.fillStyle = Qt.rgba(
+                                            0.13, 0.4, 0.8,
+                                            0.25 + (down[i] / peak) * 0.65
+                                        )
+                                        ctx.fillRect(i * barW, height - bh,
+                                                     Math.max(1, barW - 1), bh)
                                     }
 
-                                    // UPLOAD — kanan
-                                    for (var j = 0; j < uh.length; j++) {
-                                        var bhu = uh[j] > 0 ? Math.max(1, (uh[j] / peak) * height) : 0
-                                        var xu = width/2 + 2 + j * barW
-                                        ctx.fillStyle = Qt.rgba(0.8, 0.27, 0.13, 0.25 + (uh[j]/peak) * 0.65)
-                                        ctx.fillRect(xu, height - bhu, Math.max(1, barW - 1), bhu)
+                                    for (var j = 0; j < up.length; j++) {
+                                        var uh = up[j] > 0
+                                                 ? Math.max(1, up[j] / peak * height) : 0
+                                        ctx.fillStyle = Qt.rgba(
+                                            0.8, 0.27, 0.13,
+                                            0.25 + (up[j] / peak) * 0.65
+                                        )
+                                        ctx.fillRect(width / 2 + 2 + j * barW,
+                                                     height - uh,
+                                                     Math.max(1, barW - 1), uh)
                                     }
 
-                                    // Labels
+                                    function rateText(value) {
+                                        return value >= 1024
+                                               ? (value / 1024).toFixed(1) + "MB/s"
+                                               : value + "KB/s"
+                                    }
+
                                     ctx.font = "9px monospace"
                                     ctx.fillStyle = "#8aadf4"
-                                    ctx.fillText("▼ " + (root.netDown >= 1024 ? (root.netDown/1024).toFixed(1)+"MB/s" : root.netDown+"KB/s"), 2, 11)
-
+                                    ctx.fillText("▼ " + rateText(root.netDown), 2, 11)
                                     ctx.fillStyle = "#cc4422"
-                                    var upTxt = "▲ " + (root.netUp >= 1024 ? (root.netUp/1024).toFixed(1)+"MB/s" : root.netUp+"KB/s")
-                                    ctx.fillText(upTxt, width/2 + 4, 11)
+                                    ctx.fillText("▲ " + rateText(root.netUp), width / 2 + 4, 11)
 
-                                    // Peak
-                                    var pkTxt = peak >= 1024 ? (peak/1024).toFixed(1)+"MB/s" : peak+"KB/s"
-                                    ctx.fillStyle = "#363a4f"
                                     ctx.font = "8px monospace"
-                                    ctx.fillText("pk:"+pkTxt, 2, height - 2)
+                                    ctx.fillStyle = "#363a4f"
+                                    ctx.fillText("pk:" + rateText(peak), 2, height - 2)
                                 }
                             }
                         }
 
-                        // ── INFO BAWAH ────────────────────────────────────────────
                         Row {
-                            spacing: 10; width: parent.width
+                            spacing: 10
+                            width: parent.width
 
                             Rectangle {
-                                width: 64; height: 52
+                                width: 64
+                                height: 52
                                 color: "#1e2030"
-                                border.color: "#363a4f"; border.width: 1
+                                border.color: "#363a4f"
+                                border.width: 1
+
                                 Canvas {
                                     anchors.fill: parent
                                     onPaint: {
                                         var ctx = getContext("2d")
-                                        ctx.clearRect(0,0,width,height)
+                                        ctx.clearRect(0, 0, width, height)
                                         ctx.beginPath()
-                                        ctx.moveTo(width-8,0); ctx.lineTo(width,8)
-                                        ctx.strokeStyle="#363a4f"; ctx.lineWidth=1; ctx.stroke()
+                                        ctx.moveTo(width - 8, 0)
+                                        ctx.lineTo(width, 8)
+                                        ctx.strokeStyle = "#363a4f"
+                                        ctx.lineWidth = 1
+                                        ctx.stroke()
                                         ctx.beginPath()
-                                        ctx.moveTo(width-8,0); ctx.lineTo(width,0); ctx.lineTo(width,8)
-                                        ctx.closePath(); ctx.fillStyle="#24273a"; ctx.fill()
+                                        ctx.moveTo(width - 8, 0)
+                                        ctx.lineTo(width, 0)
+                                        ctx.lineTo(width, 8)
+                                        ctx.closePath()
+                                        ctx.fillStyle = "#24273a"
+                                        ctx.fill()
                                     }
                                 }
+
                                 Column {
-                                    anchors.centerIn: parent; spacing: 2
+                                    anchors.centerIn: parent
+                                    spacing: 2
+
                                     Text {
                                         text: root.activeTcp + ""
-                                        font.pixelSize: 20; color: "#8aadf4"
-                                        font.family: "monospace"; font.weight: Font.Bold
+                                        font.pixelSize: 20
+                                        color: "#8aadf4"
+                                        font.family: "monospace"
+                                        font.weight: Font.Bold
                                         anchors.horizontalCenter: parent.horizontalCenter
                                     }
+
                                     Text {
                                         text: "CONNS"
-                                        font.pixelSize: 7; color: "#363a4f"
-                                        font.family: "monospace"; font.letterSpacing: 2
+                                        font.pixelSize: 7
+                                        color: "#a5adcb"
+                                        font.family: "monospace"
+                                        font.letterSpacing: 2
                                         anchors.horizontalCenter: parent.horizontalCenter
                                     }
                                 }
                             }
 
                             Column {
-                                spacing: 5; anchors.verticalCenter: parent.verticalCenter
+                                spacing: 5
+                                anchors.verticalCenter: parent.verticalCenter
+
                                 Row {
                                     spacing: 5
                                     Text { text: "IFACE"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
                                     Text { text: root.iface; font.pixelSize: 9; color: "#a5adcb"; font.family: "monospace" }
                                 }
+
                                 Row {
                                     spacing: 5
-                                    Text { text: "PUB.IP"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
-                                    Text {
-                                        text: root.pubIp
-                                        font.pixelSize: 9
-                                        color: root.vpnActive ? "#a6da95" : "#ed8796"
-                                        font.family: "monospace"
-                                    }
+                                    Text { text: "DOWN"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
+                                    Text { text: root.netDown + " KB/s"; font.pixelSize: 9; color: "#8aadf4"; font.family: "monospace" }
                                 }
+
                                 Row {
                                     spacing: 5
-                                    Text { text: "BAT"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
-                                    Text {
-                                        text: root.batPct + "%"
-                                        font.pixelSize: 9
-                                        color: root.batPct < 20 ? "#ed8796" : "#a5adcb"
-                                        font.family: "monospace"
-                                    }
+                                    Text { text: "UP"; font.pixelSize: 8; color: "#a5adcb"; font.family: "monospace" }
+                                    Text { text: root.netUp + " KB/s"; font.pixelSize: 9; color: "#eed49f"; font.family: "monospace" }
                                 }
                             }
                         }
 
-                        // VPN status
                         Rectangle {
-                            width: parent.width; height: 22
-                            color: root.vpnActive ? "#060f08" : "#0f0606"
-                            border.color: root.vpnActive ? "#0d3018" : "#3a0e0e"; border.width: 1
-                            Row {
-                                anchors.centerIn: parent; spacing: 8
-                                Rectangle {
-                                    width: 6; height: 6; anchors.verticalCenter: parent.verticalCenter
-                                    color: root.vpnActive ? "#a6da95" : "#ed8796"
-                                    SequentialAnimation on opacity {
-                                        running: !root.vpnActive
-                                        loops: Animation.Infinite
-                                        NumberAnimation { to: 0.1; duration: 350 }
-                                        NumberAnimation { to: 1.0; duration: 350 }
-                                    }
-                                }
-                                Text {
-                                    text: root.vpnActive ? "VPN ACTIVE — IDENTITY MASKED" : "!! WARN: REAL IP EXPOSED"
-                                    font.pixelSize: 9
-                                    color: root.vpnActive ? "#a6da95" : "#ed8796"
-                                    font.family: "monospace"; font.letterSpacing: 1
-                                }
-                            }
-                        }
+                            width: parent.width
+                            height: 22
+                            color: "#1e2030"
+                            border.color: "#363a4f"
+                            border.width: 1
 
-                        // Badge VPN/TOR
-                        Row {
-                            spacing: 6
-                            Repeater {
-                                model: [
-                                    { lbl: "VPN", on: root.vpnActive, col: "#a6da95" },
-                                    { lbl: "TOR", on: false,           col: "#c6a0f6" }
-                                ]
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 8
+
                                 Rectangle {
-                                    height: 18
-                                    width: badgeTxt.implicitWidth + 18
-                                    color: modelData.on ? Qt.rgba(
-                                        parseInt(modelData.col.slice(1,3),16)/255,
-                                        parseInt(modelData.col.slice(3,5),16)/255,
-                                        parseInt(modelData.col.slice(5,7),16)/255, 0.15) : "#1e2030"
-                                    border.color: modelData.on ? modelData.col : "#363a4f"; border.width: 1
-                                    Text {
-                                        id: badgeTxt
-                                        anchors.centerIn: parent
-                                        text: modelData.lbl
-                                        font.pixelSize: 8; color: modelData.on ? modelData.col : "#363a4f"
-                                        font.family: "monospace"; font.letterSpacing: 2
-                                    }
+                                    width: 5
+                                    height: 5
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: "#a6da95"
+                                }
+
+                                Text {
+                                    text: "SYSTEM MONITORING ACTIVE"
+                                    font.pixelSize: 9
+                                    color: "#a6da95"
+                                    font.family: "monospace"
+                                    font.letterSpacing: 1
                                 }
                             }
                         }
@@ -1291,5 +1482,20 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    Component.onDestruction: {
+        pollTimer.stop()
+
+        if (dataProc.running)
+            dataProc.running = false
+
+        if (wifiProc.running)
+            wifiProc.running = false
+
+        dataProc.pendingCoreLines = []
+        dataProc.netRx = 0
+        dataProc.netTx = 0
+        dataProc.netIface = ""
     }
 }

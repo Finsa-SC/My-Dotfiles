@@ -31,7 +31,7 @@ ShellRoot {
         id: loadFeatures
 
         command: ["bash", "-c", `
-            CONFIG="$HOME/.config/quickshell/features.conf"
+            CONFIG="$HOME/.config/quickshell/local/features.conf"
 
             if [ -f "$CONFIG" ]; then
                 cat "$CONFIG"
@@ -113,7 +113,7 @@ ShellRoot {
 
         command: [
             "bash", "-c", `
-                mkdir -p "$HOME/.config/quickshell"
+                mkdir -p "$HOME/.config/quickshell/local"
 
                 printf '%s\\n' \
                     "cockpit=$1" \
@@ -124,7 +124,7 @@ ShellRoot {
                     "expand=$6" \
                     "splash=$7" \
                     "processTriggerEffects=$8" \
-                    > "$HOME/.config/quickshell/features.conf"
+                    > "$HOME/.config/quickshell/local/features.conf"
             `,
             "bash",
             root.cockpitEnabled ? "true" : "false",
@@ -376,36 +376,24 @@ ShellRoot {
 
     Loader {
         id: cockpitLoader
-
         active: root.configLoaded && root.cockpitEnabled
 
-        sourceComponent: Component {
+        sourceComponent: Item {
+            id: cockpitGroup
+            property alias dash: cockpitDash
+
             CockpitDash {
-                id: cockpit
+                id: cockpitDash
             }
-        }
-    }
 
-    CockpitTrigger {
-        visible: root.configLoaded && root.cockpitEnabled
-
-        dashOpen: cockpitLoader.item
-            ? cockpitLoader.item._open
-            : false
-
-        dashOffset: cockpitLoader.item && cockpitLoader.item._open
-            ? cockpitLoader.item.panelHeight
-                + cockpitLoader.item.tabHeight
-            : 0
-
-        onOpenRequested: {
-            if (cockpitLoader.item)
-                cockpitLoader.item.open()
-        }
-
-        onCloseRequested: {
-            if (cockpitLoader.item)
-                cockpitLoader.item.close()
+            CockpitTrigger {
+                dashOpen: cockpitDash._open
+                dashOffset: cockpitDash._open
+                    ? cockpitDash.panelHeight + cockpitDash.tabHeight
+                    : 0
+                onOpenRequested: cockpitDash.open()
+                onCloseRequested: cockpitDash.close()
+            }
         }
     }
 

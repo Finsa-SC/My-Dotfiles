@@ -42,7 +42,6 @@ Thumbs.db
 # Kalau kamu simpan hasil scan/recon, jangan sampai ikut ke-push!
 *.dumpcap
 *.pcap
-*.log
 *.txt
 results/
 scans/
@@ -56,3 +55,5 @@ build/
 my-rice/.config/hypr-custom/modules/_debug_test.log
 my-rice/.config/hypr-custom/modules/_debug_test.lua
 my-rice/.config/hypr-custom/modules/_nav_debug.log
+my-rice/.config/quickshell/processes.d/*
+my-rice/.config/quickshell/local/*

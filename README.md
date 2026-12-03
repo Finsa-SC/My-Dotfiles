@@ -229,7 +229,7 @@ Custom process scripts can be placed in:
 
 ### Media and Hardware Controls
 
-![Media Controll](docs/screenshots/feature-control.png)
+![Media Controll](docs/screenshots/media-control.png)
 
 The right-side dock reveals volume and brightness controls when the pointer approaches it.
 

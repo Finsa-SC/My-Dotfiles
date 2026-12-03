@@ -376,36 +376,24 @@ ShellRoot {
 
     Loader {
         id: cockpitLoader
-
         active: root.configLoaded && root.cockpitEnabled
 
-        sourceComponent: Component {
+        sourceComponent: Item {
+            id: cockpitGroup
+            property alias dash: cockpitDash
+
             CockpitDash {
-                id: cockpit
+                id: cockpitDash
             }
-        }
-    }
 
-    CockpitTrigger {
-        visible: root.configLoaded && root.cockpitEnabled
-
-        dashOpen: cockpitLoader.item
-            ? cockpitLoader.item._open
-            : false
-
-        dashOffset: cockpitLoader.item && cockpitLoader.item._open
-            ? cockpitLoader.item.panelHeight
-                + cockpitLoader.item.tabHeight
-            : 0
-
-        onOpenRequested: {
-            if (cockpitLoader.item)
-                cockpitLoader.item.open()
-        }
-
-        onCloseRequested: {
-            if (cockpitLoader.item)
-                cockpitLoader.item.close()
+            CockpitTrigger {
+                dashOpen: cockpitDash._open
+                dashOffset: cockpitDash._open
+                    ? cockpitDash.panelHeight + cockpitDash.tabHeight
+                    : 0
+                onOpenRequested: cockpitDash.open()
+                onCloseRequested: cockpitDash.close()
+            }
         }
     }
 

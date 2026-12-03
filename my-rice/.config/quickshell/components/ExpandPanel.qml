@@ -557,8 +557,9 @@ PanelWindow {
                         onTriggered: {
                             var p = jukeParticleRepeater.itemAt(jukeParticle.current)
                             if (p && !p.isAnimating) {
-                                p.startX = (Math.random() * (jukeboxFallback.width * 0.6)) - (jukeboxFallback.width * 0.3)
-                                p.startY = (Math.random() * 60) - 30
+                                var halfSpreadX = jukeboxFallback.width * 0.9
+                                p.startX = (Math.random() * (jukeboxFallback.width * 2)) - halfSpreadX
+                                p.startY = (Math.random() * 40) - 70
                                 p.driftY = -(Math.random() * 25) - 15
                                 p.fire()
                                 jukeParticle.current = (jukeParticle.current + 1) % 6

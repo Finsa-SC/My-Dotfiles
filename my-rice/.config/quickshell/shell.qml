@@ -31,7 +31,7 @@ ShellRoot {
         id: loadFeatures
 
         command: ["bash", "-c", `
-            CONFIG="$HOME/.config/quickshell/features.conf"
+            CONFIG="$HOME/.config/quickshell/local/features.conf"
 
             if [ -f "$CONFIG" ]; then
                 cat "$CONFIG"
@@ -124,7 +124,7 @@ ShellRoot {
                     "expand=$6" \
                     "splash=$7" \
                     "processTriggerEffects=$8" \
-                    > "$HOME/.config/quickshell/features.conf"
+                    > "$HOME/.config/quickshell/local/features.conf"
             `,
             "bash",
             root.cockpitEnabled ? "true" : "false",

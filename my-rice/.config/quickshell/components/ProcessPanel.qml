@@ -28,7 +28,10 @@ PanelWindow {
     function open()  { _open = true  }
     function close() { _open = false }
 
+    // Process directory path
     property string processDir: Quickshell.shellDir + "/processes"
+    property string extraProcessDir: Quickshell.shellDir + "/processes.d"
+
     property var processState: ({})
     property var serviceProcesses: ({})
 
@@ -66,19 +69,42 @@ PanelWindow {
     Process {
         id: scanProc
         command: ["bash", "-c",
-            "mkdir -p " + processPanel.processDir +
-            " && find " + processPanel.processDir +
-            " -maxdepth 1 -name '*.sh' | sort | while read f; do basename \"$f\"; done"]
+            "mkdir -p \"" + processPanel.processDir + "\" \"" + processPanel.extraProcessDir + "\" && " +
+            "find \"" + processPanel.processDir + "\" \"" + processPanel.extraProcessDir + "\" -maxdepth 1 -name '*.sh' | sort | " +
+            "while read f; do echo \"$(basename \"$f\")|$(dirname \"$f\")\"; done"
+        ]
         running: true
         stdout: SplitParser {
             onRead: data => {
-                let name = data.trim()
-                if (name.length === 0) return
-                scriptModel.append({ name: name })
+                let line = data.trim()
+                if (line.length === 0) return
+
+                let parts = line.split("|")
+                let name = parts[0]
+                let dir = parts[1]
+                let isExtra = (dir === processPanel.extraProcessDir)
+
+                // Cek jika sudah ada di model (misal override dari processes.d)
+                let existingIdx = -1
+                for (let i = 0; i < scriptModel.count; i++) {
+                    if (scriptModel.get(i).name === name) {
+                        existingIdx = i
+                        break
+                    }
+                }
+
+                if (existingIdx !== -1) {
+                    scriptModel.set(existingIdx, { name: name, dir: dir, isExtra: isExtra })
+                } else {
+                    scriptModel.append({ name: name, dir: dir, isExtra: isExtra })
+                }
+
                 if (!processPanel.processState[name]) {
-                    let s = processPanel.processState
-                    s[name] = { type: "oneshot", running: false }
+                    let s = Object.assign({}, processPanel.processState)
+                    s[name] = { type: "oneshot", running: false, dir: dir }
                     processPanel.processState = s
+                } else {
+                    processPanel.processState[name].dir = dir
                 }
             }
         }
@@ -88,7 +114,7 @@ PanelWindow {
     // ── Load config
     Process {
         id: loadConfig
-        command: ["bash", "-c", "cat " + Quickshell.shellDir + "/qs-processes.json 2>/dev/null || echo '{}'"]
+        command: ["bash", "-c", "cat " + Quickshell.shellDir + "/local/qs-processes.json 2>/dev/null || echo '{}'"]
         running: false
         stdout: SplitParser {
             onRead: data => {
@@ -119,7 +145,7 @@ PanelWindow {
             }
         }
         let json = JSON.stringify(out)
-        saveProc.command = ["bash", "-c", "echo '" + json + "' > " + Quickshell.shellDir + "/qs-processes.json"]
+        saveProc.command = ["bash", "-c", "echo '" + json + "' > " + Quickshell.shellDir + "/local/qs-processes.json"]
         saveProc.running = false
         saveProc.running = true
     }
@@ -148,12 +174,14 @@ PanelWindow {
         let s = processState
         if (!s[name]) return
 
+        let targetDir = s[name].dir || processPanel.processDir
+
         if (s[name].type === "oneshot") {
             let comp = Qt.createComponent("OneshotRunner.qml")
             if (comp.status === Component.Ready) {
                 let obj = comp.createObject(processPanel, {
                     scriptName: name,
-                    processDir: processPanel.processDir
+                    processDir: targetDir
                 })
                 notify("▶ " + name.replace(".sh",""), "Running...")
                 obj.finished.connect(() => {
@@ -171,7 +199,7 @@ PanelWindow {
             if (comp.status === Component.Ready) {
                 let obj = comp.createObject(processPanel, {
                     scriptName: name,
-                    processDir: processPanel.processDir
+                    processDir: targetDir
                 })
                 let sp = Object.assign({}, serviceProcesses)
                 sp[name] = obj

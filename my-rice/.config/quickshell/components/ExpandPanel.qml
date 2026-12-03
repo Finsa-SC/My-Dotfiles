@@ -22,10 +22,6 @@ PanelWindow {
     property bool playing: false
     property var cavaBars: [0,0,0,0,0,0,0,0,0,0,0,0]
 
-    property var lyricLines: []
-    property int playPosition: 0
-    property int lyricOffset: 0
-
     property var eqGains: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     property var eqFreqs: [
         "32Hz",
@@ -53,52 +49,10 @@ PanelWindow {
             metadataProc.running = true
     }
 
-    onTitleChanged: {
-        if (title !== "" && artist !== "") {
-            lyricsProc.searchQuery = title + " " + artist
-            lyricsProc.running = true
-            lyricLines = []
-            lyricOffset = 0
-        }
-    }
-
     function executePlayerctl(action) {
         playerctlProc.command = ["playerctl", action]
         playerctlProc.running = true
         metadataRefreshTimer.restart()
-    }
-
-    function getLyricAt(offset) {
-        if (lyricLines.length === 0) return ""
-        
-        var adjustedPos = playPosition + lyricOffset
-        
-        var idx = -1
-        for (var i = 0; i < lyricLines.length; i++) {
-            if (lyricLines[i].time <= adjustedPos) {
-                idx = i
-            } else {
-                break
-            }
-        }
-        
-        if (idx === -1) idx = 0
-
-        if (offset === 0) {
-            var target = idx
-            while (target < lyricLines.length && lyricLines[target].text.trim() === "") {
-                target++
-            }
-            if (target >= lyricLines.length) return ""
-            return lyricLines[target].text
-        }
-
-        var target = idx + offset
-        while (target >= 0 && target < lyricLines.length && lyricLines[target].text.trim() === "") {
-            target += offset > 0 ? 1 : -1
-        }
-        if (target < 0 || target >= lyricLines.length) return ""
-        return lyricLines[target].text
     }
 
     function toggle() {
@@ -193,68 +147,6 @@ PanelWindow {
         Component.onCompleted: running = true
     }
 
-    Process {
-        id: lyricsProc
-        property string searchQuery: ""
-        command: [
-            Quickshell.env("HOME") + "/.local/bin/syncedlyrics",
-            "-o",
-            "lrc",
-            searchQuery
-        ]
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: {
-                console.log("Raw output dari syncedlyrics: " + text.substring(0, 100)) // Cek 100 karakter pertama
-                var lines = text.trim().split("\n")
-                var parsed = []
-                for (var i = 0; i < lines.length; i++) {
-                    var match = lines[i].match(/\[(\d+):(\d+\.?\d*)\]\s*(.*)/)
-                    if (match) {
-                        var ms = (parseInt(match[1]) * 60 + parseFloat(match[2])) * 1000
-                        parsed.push({ time: ms, text: match[3] })
-                    }
-                }
-                expandPanel.lyricLines = parsed
-                console.log("Jumlah lirik ditemukan: " + parsed.length)
-            }
-        }
-        stderr: StdioCollector {
-            onStreamFinished: {
-                if (text.length > 0) console.log("Error syncedlyrics: " + text)
-            }
-        }
-    }
-
-    Process {
-        id: positionProc
-        command: ["playerctl", "position"]
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: {
-                expandPanel.playPosition = parseFloat(text.trim()) * 1000
-                
-                var prev = expandPanel.getLyricAt(-1)
-                var curr = expandPanel.getLyricAt(0)
-                var next = expandPanel.getLyricAt(1)
-
-                if (lyricPrevText.text !== prev) lyricPrevText.text = prev
-                if (lyricCurrentText.text !== curr) lyricCurrentText.text = curr
-                if (lyricNextText.text !== next) lyricNextText.text = next
-            }
-        }
-    }
-
-    Timer {
-        interval: 300
-        running: expandPanel.isExpanded && expandPanel.playing
-        repeat: true
-        onTriggered: {
-            if (!positionProc.running)
-                positionProc.running = true
-        }
-    }
-
     // ── UI ─────────────────────────────────────────────────────────────
 
     Rectangle {
@@ -339,7 +231,7 @@ PanelWindow {
                             if (p && !p.isAnimating) {
                                 p.startX = (Math.random() * 190) - 100
                                 p.startY = (Math.random() * 160) - 50
-                                p.driftY = -(Math.random() * 30) - 20 
+                                p.driftY = -(Math.random() * 30) - 20
                                 p.fire()
                                 diskContainer.currentParticle = (diskContainer.currentParticle + 1) % 8
                             }
@@ -368,7 +260,7 @@ PanelWindow {
                         anchors.centerIn: parent
                         width: 130; height: 130; radius: 65
                         color: "#111"; border.color: "#ff6bb5"; border.width: 2
-                        
+
                         scale: expandPanel.playing ? (1.0 + (diskContainer.drumValue * 0.06)) : 1.0
                         Behavior on scale { NumberAnimation { duration: 80; easing.type: Easing.OutQuad } }
 
@@ -400,14 +292,14 @@ PanelWindow {
                         delegate: Text {
                             id: musicIcon
                             anchors.centerIn: parent
-                            
+
                             text: index % 3 === 0 ? "♫" : (index % 3 === 1 ? "♬" : "♪")
                             font.pixelSize: 16
                             font.bold: true
                             color: "#8aadf4"
                             opacity: 0.0
                             scale: 0.0
-                            
+
                             property real startX: 0
                             property real startY: 0
                             property real driftY: -40
@@ -433,10 +325,10 @@ PanelWindow {
                                 }
 
                                 ParallelAnimation {
-                                    NumberAnimation { 
-                                        target: trans; property: "y"; 
-                                        from: musicIcon.startY; to: musicIcon.startY + musicIcon.driftY; 
-                                        duration: 2000; easing.type: Easing.OutCubic 
+                                    NumberAnimation {
+                                        target: trans; property: "y";
+                                        from: musicIcon.startY; to: musicIcon.startY + musicIcon.driftY;
+                                        duration: 2000; easing.type: Easing.OutCubic
                                     }
 
                                     SequentialAnimation {
@@ -444,9 +336,9 @@ PanelWindow {
                                             NumberAnimation { target: musicIcon; property: "scale"; from: 0.0; to: 1.5; duration: 600; easing.type: Easing.OutBack }
                                             NumberAnimation { target: musicIcon; property: "opacity"; from: 0.0; to: 0.8; duration: 500 }
                                         }
-                                        
+
                                         PauseAnimation { duration: 600 }
-                                        
+
                                         ParallelAnimation {
                                             NumberAnimation { target: musicIcon; property: "scale"; to: 0.0; duration: 800; easing.type: Easing.InQuad }
                                             NumberAnimation { target: musicIcon; property: "opacity"; to: 0.0; duration: 800 }
@@ -552,212 +444,23 @@ PanelWindow {
                 }
             }
 
-            // ── SECTION 5: GIF (left) + Lyric (right) ──────────────────\
+            // ── SECTION 5: GIF (center) + Jukebox (right behind) ────────
             Item {
                 width: parent.width
                 height: mainColumn.height - 140 - 15 - 14 - 40 - (10 * 4) - 10 - 180
                 clip: true
 
-                // Lyric atau Fallback
-                Item {
-                    anchors.fill: parent
-
-                    // ── FALLBACK: Jukebox ──────────────────────────────
-                    Item {
-                        id: jukeboxFallback
-                        anchors.fill: parent
-                        visible: expandPanel.lyricLines.length === 0
-
-                        Image {
-                            anchors.centerIn: parent
-                            width: parent.width * 0.4
-                            height: width
-                            source: Quickshell.env("HOME") + "/.config/assets/Jukebox.png"
-                            fillMode: Image.PreserveAspectFit
-                            opacity: 1.0
-                        }
-
-                        Repeater {
-                            id: jukeParticleRepeater
-                            model: 6
-                            delegate: Text {
-                                id: jukeIcon
-                                anchors.centerIn: parent
-                                text: index % 3 === 0 ? "♫" : (index % 3 === 1 ? "♬" : "♪")
-                                font.pixelSize: 11
-                                color: "#c6a0f6"
-                                opacity: 0.0
-                                scale: 0.0
-
-                                property real startX: 0
-                                property real startY: 0
-                                property real driftY: -30
-                                property bool isAnimating: false
-
-                                function fire() { jukeAnim.restart() }
-
-                                transform: Translate {
-                                    id: jukeTrans
-                                    x: jukeIcon.startX
-                                    y: jukeIcon.startY
-                                }
-
-                                SequentialAnimation {
-                                    id: jukeAnim
-                                    onStarted: jukeIcon.isAnimating = true
-                                    onFinished: {
-                                        jukeIcon.isAnimating = false
-                                        jukeIcon.opacity = 0.0
-                                        jukeIcon.scale = 0.0
-                                    }
-                                    ParallelAnimation {
-                                        NumberAnimation {
-                                            target: jukeTrans; property: "y"
-                                            from: jukeIcon.startY; to: jukeIcon.startY + jukeIcon.driftY
-                                            duration: 1800; easing.type: Easing.OutCubic
-                                        }
-                                        SequentialAnimation {
-                                            ParallelAnimation {
-                                                NumberAnimation { target: jukeIcon; property: "scale"; from: 0.0; to: 1.2; duration: 500; easing.type: Easing.OutBack }
-                                                NumberAnimation { target: jukeIcon; property: "opacity"; from: 0.0; to: 0.7; duration: 400 }
-                                            }
-                                            PauseAnimation { duration: 500 }
-                                            ParallelAnimation {
-                                                NumberAnimation { target: jukeIcon; property: "scale"; to: 0.0; duration: 800; easing.type: Easing.InQuad }
-                                                NumberAnimation { target: jukeIcon; property: "opacity"; to: 0.0; duration: 800 }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        QtObject {
-                            id: jukeParticle
-                            property int current: 0
-                        }
-
-                        Timer {
-                            interval: 900
-                            running: jukeboxFallback.visible && expandPanel.playing
-                            repeat: true
-                            onTriggered: {
-                                var p = jukeParticleRepeater.itemAt(jukeParticle.current)
-                                if (p && !p.isAnimating) {
-                                    p.startX = (Math.random() * (jukeboxFallback.width * 0.6)) - (jukeboxFallback.width * 0.3)
-                                    p.startY = (Math.random() * 60) - 30
-                                    p.driftY = -(Math.random() * 25) - 15
-                                    p.fire()
-                                    jukeParticle.current = (jukeParticle.current + 1) % 6
-                                }
-                            }
-                        }
-                    }
-
-                    // ── LYRIC ──────────────────────────────────────────
-                    Column {
-                        anchors {
-                            left: parent.left
-                            leftMargin: gifImage.width + 12
-                            right: parent.right
-                            top: parent.top
-                            bottom: parent.bottom
-                        }
-                        visible: expandPanel.lyricLines.length > 0
-
-                        Row {
-                            id: offsetRow
-                            anchors { top: parent.top; topMargin: 30; horizontalCenter: parent.horizontalCenter }
-                            spacing: 5
-
-                            Rectangle {
-                                width: 26; height: 17; radius: 4
-                                color: slowMa.containsMouse ? "#1a2a4a" : "#1e2030"
-                                border.color: "#363a4f"; border.width: 1
-                                Text { anchors.centerIn: parent; text: "◀◀"; font.pixelSize: 7; color: "#a5adcb" }
-                                MouseArea { id: slowMa; anchors.fill: parent; hoverEnabled: true; onClicked: expandPanel.lyricOffset -= 500 }
-                            }
-                            Rectangle {
-                                width: 50; height: 17; radius: 4
-                                color: "#1e2030"; border.color: "#363a4f"; border.width: 1
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: { var s = expandPanel.lyricOffset / 1000; return (s >= 0 ? "+" : "") + s.toFixed(1) + "s" }
-                                    font.pixelSize: 8
-                                    color: expandPanel.lyricOffset === 0 ? "#7287fd" : "#c6a0f6"
-                                }
-                            }
-                            Rectangle {
-                                width: 22; height: 17; radius: 4
-                                color: rstMa.containsMouse ? "#1a2a4a" : "#1e2030"
-                                border.color: "#363a4f"; border.width: 1
-                                Text { anchors.centerIn: parent; text: "⟳"; font.pixelSize: 9; color: "#a5adcb" }
-                                MouseArea { id: rstMa; anchors.fill: parent; hoverEnabled: true; onClicked: expandPanel.lyricOffset = 0 }
-                            }
-                            Rectangle {
-                                width: 26; height: 17; radius: 4
-                                color: fastMa.containsMouse ? "#1a2a4a" : "#1e2030"
-                                border.color: "#363a4f"; border.width: 1
-                                Text { anchors.centerIn: parent; text: "▶▶"; font.pixelSize: 7; color: "#a5adcb" }
-                                MouseArea { id: fastMa; anchors.fill: parent; hoverEnabled: true; onClicked: expandPanel.lyricOffset += 500 }
-                            }
-                        }
-                        
-                        // Prev lyric
-                        Text {
-                            id: lyricPrevText
-                            anchors { top: offsetRow.bottom; topMargin: 8; left: parent.left; right: parent.right }
-                            horizontalAlignment: Text.AlignHCenter
-                            color: "#7287fd"; font.pixelSize: 12; opacity: 0.6
-                            wrapMode: Text.WordWrap
-                            Behavior on text { NumberAnimation { target: lyricPrevText; property: "opacity"; from: 0; to: 0.6; duration: 300 } }
-                        }
-
-                        // Current lyric - di tengah
-                        Text {
-                            id: lyricCurrentText
-                            anchors { top: lyricPrevText.bottom; topMargin: 8; left: parent.left; right: parent.right }
-                            horizontalAlignment: Text.AlignHCenter
-                            color: "#ffffff"; font.pixelSize: 16; font.weight: Font.Bold
-                            wrapMode: Text.WordWrap
-                            Behavior on text {
-                                SequentialAnimation {
-                                    PropertyAction { target: lyricCurrentText; property: "opacity"; value: 0 }
-                                    ParallelAnimation {
-                                        NumberAnimation { target: lyricCurrentText; property: "opacity"; to: 1; duration: 400 }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Next lyric
-                        Text {
-                            id: lyricNextText
-                            anchors { top: lyricCurrentText.bottom; topMargin: 8; left: parent.left; right: parent.right }
-                            horizontalAlignment: Text.AlignHCenter
-                            color: "#7287fd"; font.pixelSize: 12; opacity: 0.6
-                            wrapMode: Text.WordWrap
-                            Behavior on text { NumberAnimation { target: lyricNextText; property: "opacity"; from: 0; to: 0.6; duration: 300 } }
-                        }
-                    }
-                }
-                
-                // GIF
+                // GIF utama di tengah
                 AnimatedImage {
                     id: gifImage
                     property real targetSize: Quickshell.screens[0].width * 0.12
-                    
+
                     width: targetSize
                     height: targetSize
-                    
-                    x: expandPanel.lyricLines.length === 0 ? (parent.width * 0.13) : 0
-                    anchors.top: parent.top
-                    anchors.topMargin: 40
-                    
-                    Behavior on x {
-                        NumberAnimation { duration: 300; easing.type: Easing.OutQuart }
-                    }
-                    
+                    z: 2
+
+                    anchors.centerIn: parent
+
                     source: expandPanel.playing
                         ? Quickshell.env("HOME") + "/.config/assets/oguri-cap.gif"
                         : Quickshell.env("HOME") + "/.config/assets/sleepy-oguri.gif"
@@ -765,6 +468,104 @@ PanelWindow {
                     layer.enabled: false
                 }
 
+                // ── JUKEBOX (di kanan belakang GIF) ─────────────────────
+                Item {
+                    id: jukeboxFallback
+                    property real jukeSize: Quickshell.screens[0].width * 0.12
+
+                    width: jukeSize
+                    height: jukeSize
+                    z: 1
+
+                    anchors {
+                        verticalCenter: gifImage.verticalCenter
+                        left: gifImage.horizontalCenter
+                        leftMargin: -20
+                    }
+
+                    Image {
+                        anchors.fill: parent
+                        source: Quickshell.env("HOME") + "/.config/assets/Jukebox.png"
+                        fillMode: Image.PreserveAspectFit
+                        opacity: 1.0
+                    }
+
+                    Repeater {
+                        id: jukeParticleRepeater
+                        model: 6
+                        delegate: Text {
+                            id: jukeIcon
+                            anchors.centerIn: parent
+                            text: index % 3 === 0 ? "♫" : (index % 3 === 1 ? "♬" : "♪")
+                            font.pixelSize: 11
+                            color: "#c6a0f6"
+                            opacity: 0.0
+                            scale: 0.0
+
+                            property real startX: 0
+                            property real startY: 0
+                            property real driftY: -30
+                            property bool isAnimating: false
+
+                            function fire() { jukeAnim.restart() }
+
+                            transform: Translate {
+                                id: jukeTrans
+                                x: jukeIcon.startX
+                                y: jukeIcon.startY
+                            }
+
+                            SequentialAnimation {
+                                id: jukeAnim
+                                onStarted: jukeIcon.isAnimating = true
+                                onFinished: {
+                                    jukeIcon.isAnimating = false
+                                    jukeIcon.opacity = 0.0
+                                    jukeIcon.scale = 0.0
+                                }
+                                ParallelAnimation {
+                                    NumberAnimation {
+                                        target: jukeTrans; property: "y"
+                                        from: jukeIcon.startY; to: jukeIcon.startY + jukeIcon.driftY
+                                        duration: 1800; easing.type: Easing.OutCubic
+                                    }
+                                    SequentialAnimation {
+                                        ParallelAnimation {
+                                            NumberAnimation { target: jukeIcon; property: "scale"; from: 0.0; to: 1.2; duration: 500; easing.type: Easing.OutBack }
+                                            NumberAnimation { target: jukeIcon; property: "opacity"; from: 0.0; to: 0.7; duration: 400 }
+                                        }
+                                        PauseAnimation { duration: 500 }
+                                        ParallelAnimation {
+                                            NumberAnimation { target: jukeIcon; property: "scale"; to: 0.0; duration: 800; easing.type: Easing.InQuad }
+                                            NumberAnimation { target: jukeIcon; property: "opacity"; to: 0.0; duration: 800 }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    QtObject {
+                        id: jukeParticle
+                        property int current: 0
+                    }
+
+                    Timer {
+                        interval: 900
+                        running: jukeboxFallback.visible && expandPanel.playing
+                        repeat: true
+                        onTriggered: {
+                            var p = jukeParticleRepeater.itemAt(jukeParticle.current)
+                            if (p && !p.isAnimating) {
+                                p.startX = (Math.random() * (jukeboxFallback.width * 0.6)) - (jukeboxFallback.width * 0.3)
+                                p.startY = (Math.random() * 60) - 30
+                                p.driftY = -(Math.random() * 25) - 15
+                                p.fire()
+                                jukeParticle.current = (jukeParticle.current + 1) % 6
+                            }
+                        }
+                    }
+                }
             }
 
             // ── SECTION 6: Equalizer ────────────────────────────────────────

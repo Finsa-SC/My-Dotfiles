@@ -145,7 +145,10 @@ PanelWindow {
             }
         }
         let json = JSON.stringify(out)
-        saveProc.command = ["bash", "-c", "echo '" + json + "' > " + Quickshell.shellDir + "/local/qs-processes.json"]
+        saveProc.command = ["bash", "-c",
+            "mkdir -p \"" + Quickshell.shellDir + "/local\" && " +
+            "echo '" + json + "' > \"" + Quickshell.shellDir + "/local/qs-processes.json\""
+        ]
         saveProc.running = false
         saveProc.running = true
     }
@@ -250,6 +253,50 @@ PanelWindow {
         saveConfig()
     }
 
+    // ── Stop All Services
+    function stopAllServices() {
+        let sp = Object.assign({}, serviceProcesses)
+        let s = Object.assign({}, processState)
+        let changed = false
+
+        for (let name in sp) {
+            let svc = sp[name]
+            if (svc) {
+                svc.shouldRun = false
+                if (svc.restartTimer) svc.restartTimer.stop()
+                if (svc.proc) svc.proc.running = false
+                svc.destroy()
+                changed = true
+            }
+            if (s[name]) {
+                s[name].running = false
+            }
+        }
+
+        // Reset status running oneshot
+        for (let name in s) {
+            if (s[name] && s[name].running) {
+                s[name].running = false
+                changed = true
+                Qt.createQmlObject(`
+                    import Quickshell.Io
+                    Process {
+                        command: ["pkill", "-f", "` + name + `"]
+                        running: true
+                        onExited: destroy()
+                    }
+                `, processPanel, "KillOneshot_" + name)
+            }
+        }
+
+        if (changed) {
+            processPanel.serviceProcesses = ({})
+            processPanel.processState = s
+            processPanel.stateChanged()
+            processPanel.saveConfig()
+        }
+    }
+
     // ── UI
     Rectangle {
         id: panelContent
@@ -350,5 +397,9 @@ PanelWindow {
                 bottomPadding: 12
             }
         }
+    }
+
+    Component.onDestruction: {
+        stopAllServices()
     }
 }

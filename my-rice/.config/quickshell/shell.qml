@@ -113,7 +113,7 @@ ShellRoot {
 
         command: [
             "bash", "-c", `
-                mkdir -p "$HOME/.config/quickshell"
+                mkdir -p "$HOME/.config/quickshell/local"
 
                 printf '%s\\n' \
                     "cockpit=$1" \

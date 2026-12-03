@@ -101,12 +101,12 @@ pacman nsxiv
 # ── Applications
 pacman ffmpegthumbs
 pacman kdegraphics-thumbnailers
-pacman pycharm-community-edition
-pacman proton-vpn-gtk-app
-yay zen-browser-bin
 yay brave-bin
 
 # ── Optional
-pacman steam
-pacman uv
-pacman obs
+optional pacman steam
+optional pacman uv
+optional pacman obs
+optional aur zen-browser-bin
+optional pacman pycharm-community-edition
+optional pacman proton-vpn-gtk-app

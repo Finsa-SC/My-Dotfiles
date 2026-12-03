@@ -27,7 +27,31 @@ PanelWindow {
     property int lyricOffset: 0
 
     property var eqGains: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    property var eqFreqs: ["22Hz", "28Hz", "35Hz", "43Hz", "53Hz", "66Hz", "82Hz", "102Hz", "126Hz", "156Hz"]
+    property var eqFreqs: [
+        "32Hz",
+        "64Hz",
+        "125Hz",
+        "250Hz",
+        "500Hz",
+        "1kHz",
+        "2kHz",
+        "4kHz",
+        "8kHz",
+        "16kHz"
+    ]
+
+    function setEqGain(index, gain) {
+        let updated = eqGains.slice()
+
+        updated[index] = Math.max(-12, Math.min(12, gain))
+
+        eqGains = updated
+    }
+
+    onIsExpandedChanged: {
+        if (isExpanded && !metadataProc.running)
+            metadataProc.running = true
+    }
 
     onTitleChanged: {
         if (title !== "" && artist !== "") {
@@ -36,6 +60,12 @@ PanelWindow {
             lyricLines = []
             lyricOffset = 0
         }
+    }
+
+    function executePlayerctl(action) {
+        playerctlProc.command = ["playerctl", action]
+        playerctlProc.running = true
+        metadataRefreshTimer.restart()
     }
 
     function getLyricAt(offset) {
@@ -84,7 +114,7 @@ PanelWindow {
     Process {
         id: metadataProc
         command: ["playerctl", "metadata", "--format", "TITLE={{title}}||ARTIST={{artist}}||STATUS={{status}}||ART={{mpris:artUrl}}||URL={{xesam:url}}"]
-        running: expandPanel.isExpanded
+        running: false
         stdout: StdioCollector {
             onStreamFinished: {
                 var raw = text.trim()
@@ -142,9 +172,10 @@ PanelWindow {
         }
     }
 
-    Process { id: prevProc;  command: ["playerctl", "previous"] }
-    Process { id: pauseProc; command: ["playerctl", "play-pause"] }
-    Process { id: nextProc;  command: ["playerctl", "next"] }
+    Process {
+        id: playerctlProc
+        running: false
+    }
 
     Process {
         id: cavaProc
@@ -165,7 +196,12 @@ PanelWindow {
     Process {
         id: lyricsProc
         property string searchQuery: ""
-        command: [SystemInformation.userName + "/.local/bin/syncedlyrics", "-o", "lrc", searchQuery]
+        command: [
+            Quickshell.env("HOME") + "/.local/bin/syncedlyrics",
+            "-o",
+            "lrc",
+            searchQuery
+        ]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -216,35 +252,6 @@ PanelWindow {
         onTriggered: {
             if (!positionProc.running)
                 positionProc.running = true
-        }
-    }
-
-    // Process equilizer
-    Process {
-        id: eqProc
-        property int bandIndex: 0
-        property real gainValue: 0.0
-        property string builtCommand: ""
-        command: ["bash", "-c", builtCommand]
-        running: false
-    }
-
-    Timer {
-        id: eqDebounce
-        interval: 300
-        repeat: false
-        onTriggered: {
-            eqProc.builtCommand =
-                "python3 -c \"" +
-                "import json;" +
-                "p='" + Quickshell.env("HOME") + "/.local/share/easyeffects/output/MyPreset.json';" +
-                "d=json.load(open(p));" +
-                "d['output']['equalizer#0']['left']['band" + eqProc.bandIndex + "']['gain']=" + eqProc.gainValue + ";" +
-                "d['output']['equalizer#0']['right']['band" + eqProc.bandIndex + "']['gain']=" + eqProc.gainValue + ";" +
-                "json.dump(d,open(p,'w'),indent=4)" +
-                "\" && easyeffects -l MyPreset"
-            console.log("CMD:", eqProc.builtCommand)
-            eqProc.running = true
         }
     }
 
@@ -506,29 +513,39 @@ PanelWindow {
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 20
+
                 Repeater {
                     model: [
-                        { icon: "⏮", proc: prevProc },
-                        { icon: expandPanel.playing ? "⏸" : "▶", proc: pauseProc },
-                        { icon: "⏭", proc: nextProc }
+                        { icon: "⏮", action: "previous" },
+                        { icon: expandPanel.playing ? "⏸" : "▶", action: "play-pause" },
+                        { icon: "⏭", action: "next" }
                     ]
-                    Rectangle {
-                        width: 40; height: 40; radius: 20
+
+                    delegate: Rectangle {
+                        required property var modelData
+
+                        width: 40
+                        height: 40
+                        radius: 20
+
                         color: ctrlMa.containsMouse ? "#1a2a4a" : "#1e2030"
-                        border.color: "#363a4f"; border.width: 1
+                        border.color: "#363a4f"
+                        border.width: 1
+
                         Text {
                             anchors.centerIn: parent
                             text: modelData.icon
                             font.pixelSize: 16
                             color: "#c6a0f6"
                         }
+
                         MouseArea {
                             id: ctrlMa
                             anchors.fill: parent
                             hoverEnabled: true
+
                             onClicked: {
-                                modelData.proc.running = true
-                                metadataRefreshTimer.restart()
+                                expandPanel.executePlayerctl(modelData.action)
                             }
                         }
                     }
@@ -755,7 +772,6 @@ PanelWindow {
                 width: parent.width
                 height: 160
 
-                // Garis tengah (0dB)
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
@@ -765,20 +781,66 @@ PanelWindow {
 
                 Row {
                     anchors.centerIn: parent
-                    spacing: (parent.width - 12 * 24) / 11
+                    spacing: (parent.width - 10 * 24) / 9
 
                     Repeater {
                         model: 10
+
                         delegate: Item {
                             id: eqBandItem
+
+                            required property int index
+
                             width: 24
                             height: 160
-                            property real gain: expandPanel.eqGains[index]  // -12 to +12
 
-                            // Label frekuensi
+                            property real gain: expandPanel.eqGains[index]
+                            property real pendingGain: gain
+
+                            // Process khusus untuk setiap band
+                            Process {
+                                id: bandProcess
+
+                                property real targetGain: 0
+
+                                command: [
+                                    "bash",
+                                    "-c",
+                                    "SOCKET=\"$XDG_RUNTIME_DIR/EasyEffectsServer\"; " +
+                                    "echo 'set_property:output:equalizer:0:left:band" +
+                                    eqBandItem.index + "Gain:" + targetGain +
+                                    "' | socat - UNIX-CONNECT:\"$SOCKET\"; " +
+                                    "echo 'set_property:output:equalizer:0:right:band" +
+                                    eqBandItem.index + "Gain:" + targetGain +
+                                    "' | socat - UNIX-CONNECT:\"$SOCKET\""
+                                ]
+
+                                running: false
+                            }
+
+                            // Debounce untuk menghindari terlalu banyak proses
+                            Timer {
+                                id: bandDebounce
+
+                                interval: 50
+                                repeat: false
+
+                                onTriggered: {
+                                    if (bandProcess.running) {
+                                        restart()
+                                        return
+                                    }
+
+                                    bandProcess.targetGain = eqBandItem.pendingGain
+                                    bandProcess.running = true
+                                }
+                            }
+
+                            // Frequency label
                             Text {
                                 anchors.bottom: parent.bottom
                                 anchors.horizontalCenter: parent.horizontalCenter
+
                                 text: expandPanel.eqFreqs[index]
                                 font.pixelSize: 7
                                 color: "#7287fd"
@@ -787,79 +849,132 @@ PanelWindow {
                             // Slider track
                             Rectangle {
                                 id: sliderTrack
+
                                 width: 4
                                 height: 120
+
                                 anchors.centerIn: parent
                                 anchors.verticalCenterOffset: -8
+
                                 radius: 2
                                 color: "#1e2030"
                                 border.color: "#363a4f"
                                 border.width: 1
 
-                                // Fill bar
                                 Rectangle {
                                     width: parent.width
                                     radius: 2
+
                                     color: eqBandItem.gain >= 0
                                         ? Qt.rgba(0.3, 0.5, 1.0, 0.7)
                                         : Qt.rgba(0.8, 0.3, 0.5, 0.7)
 
-                                    height: Math.abs(eqBandItem.gain) / 12.0 * 60
-                                    anchors.bottom: eqBandItem.gain >= 0 ? sliderTrack.verticalCenter : undefined
-                                    anchors.top: eqBandItem.gain < 0 ? sliderTrack.verticalCenter : undefined
+                                    height: Math.abs(eqBandItem.gain) / 12 * 60
 
-                                    Behavior on height { NumberAnimation { duration: 100 } }
+                                    anchors.bottom: eqBandItem.gain >= 0
+                                        ? parent.verticalCenter : undefined
+
+                                    anchors.top: eqBandItem.gain < 0
+                                        ? parent.verticalCenter : undefined
                                 }
                             }
 
-                            // Thumb
+                            MouseArea {
+                                anchors.fill: sliderTrack
+                                z: 2
+
+                                onClicked: {
+                                    let localY = mouseY
+
+                                    let gain = (
+                                        sliderTrack.height / 2 - localY
+                                    ) / 60 * 12
+
+                                    gain = Math.max(-12, Math.min(12, gain))
+
+                                    eqBandItem.pendingGain = gain
+                                    expandPanel.setEqGain(eqBandItem.index, gain)
+
+                                    bandDebounce.restart()
+                                }
+                            }
+
+                            // Slider thumb
                             Rectangle {
                                 id: sliderThumb
-                                width: 14; height: 14; radius: 7
-                                color: thumbMa.containsMouse ? "#c6a0f6" : "#8aadf4"
-                                border.color: "#ffffff"; border.width: 1
 
-                                // posisi: tengah = 0dB, atas = +12dB, bawah = -12dB
+                                width: 14
+                                height: 14
+                                radius: 7
+
+                                color: thumbMa.containsMouse
+                                    ? "#c6a0f6" : "#8aadf4"
+
+                                border.color: "#ffffff"
+                                border.width: 1
+
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                y: (sliderTrack.y + sliderTrack.height / 2) - (eqBandItem.gain / 12.0 * 60) - height / 2
 
-                                Behavior on y { NumberAnimation { duration: 100 } }
+                                y: sliderTrack.y +
+                                   sliderTrack.height / 2 -
+                                   (eqBandItem.gain / 12 * 60) -
+                                   height / 2
+
+                                Behavior on y {
+                                    NumberAnimation {
+                                        duration: 80
+                                        easing.type: Easing.OutQuad
+                                    }
+                                }
 
                                 MouseArea {
                                     id: thumbMa
+
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    drag.target: sliderThumb
-                                    drag.axis: Drag.YAxis
-                                    drag.minimumY: sliderTrack.y - 7
-                                    drag.maximumY: sliderTrack.y + sliderTrack.height - 7
+
+                                    property bool dragging: false
+
+                                    onPressed: {
+                                        dragging = true
+                                    }
+
+                                    onReleased: {
+                                        dragging = false
+                                    }
 
                                     onPositionChanged: {
-                                        if (drag.active) {
-                                            var center = sliderTrack.y + sliderTrack.height / 2
-                                            var rawGain = -(sliderThumb.y + 7 - center) / 60.0 * 12.0
-                                            var clamped = Math.max(-12, Math.min(12, rawGain))
-                                            var rounded = Math.round(clamped * 2) / 2  // step 0.5dB
+                                        if (!dragging)
+                                            return
 
-                                            var gains = expandPanel.eqGains.slice()
-                                            gains[index] = rounded
-                                            expandPanel.eqGains = gains
+                                        let localY = mapToItem(sliderTrack, mouseX, mouseY).y
 
-                                            eqProc.bandIndex = index
-                                            eqProc.gainValue = rounded
-                                            eqDebounce.restart()
-                                        }
+                                        let gain = (
+                                            sliderTrack.height / 2 - localY
+                                        ) / 60 * 12
+
+                                        gain = Math.max(-12, Math.min(12, gain))
+
+                                        eqBandItem.pendingGain = gain
+                                        expandPanel.setEqGain(eqBandItem.index, gain)
+
+                                        bandDebounce.restart()
                                     }
                                 }
                             }
 
-                            // Nilai gain
+                            // Gain value
                             Text {
                                 anchors.top: parent.top
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: (eqBandItem.gain >= 0 ? "+" : "") + eqBandItem.gain.toFixed(1)
+
+                                text: (eqBandItem.gain >= 0 ? "+" : "") +
+                                      eqBandItem.gain.toFixed(1)
+
                                 font.pixelSize: 7
-                                color: eqBandItem.gain === 0 ? "#7287fd" : "#c6a0f6"
+
+                                color: eqBandItem.gain === 0
+                                    ? "#7287fd" : "#c6a0f6"
                             }
                         }
                     }

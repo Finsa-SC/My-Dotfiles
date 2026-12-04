@@ -36,7 +36,6 @@ setup_sudoers() {
     local rules=(
         "$user ALL=(ALL) NOPASSWD: /usr/bin/systemctl hibernate"
         "$user ALL=(ALL) NOPASSWD: /usr/bin/systemctl suspend"
-        "$user ALL=(ALL) NOPASSWD: /usr/bin/pacman"
     )
 
     local sudoers_file="/etc/sudoers.d/my-rice"

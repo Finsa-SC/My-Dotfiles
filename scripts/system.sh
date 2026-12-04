@@ -66,7 +66,7 @@ setup_sandbox_image() {
 
     for variant in arch debian; do
         local containerfile="$containers_dir/Containerfile-$variant"
-        local image="localhost/${variant}-fish"
+        local image="localhost/${variant}-eph"
 
         if [ ! -f "$containerfile" ]; then
             warn "$containerfile not found, skipping $variant image"

@@ -78,6 +78,8 @@ pacman hyprpicker
 pacman tesseract
 pacman tesseract-data-eng
 pacman tesseract-data-ind
+pacman zip
+pacman unzip
 
 # ── Screenshot & Wallpaper
 pacman swaybg
@@ -101,12 +103,12 @@ pacman nsxiv
 # ── Applications
 pacman ffmpegthumbs
 pacman kdegraphics-thumbnailers
-yay brave-bin
 
 # ── Optional
 optional pacman steam
 optional pacman uv
 optional pacman obs
 optional aur zen-browser-bin
+optional yay brave-bin
 optional pacman pycharm-community-edition
 optional pacman proton-vpn-gtk-app

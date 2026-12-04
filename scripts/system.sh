@@ -5,7 +5,7 @@ setup_sddm() {
     section "Setting up SDDM"
 
     local theme_name="elaina-sddm"
-    local sddm_src="$RICE/sddm/theme"
+    local sddm_src="$RICE/.config/sddm/theme"
     local sddm_dst="/usr/share/sddm/themes/$theme_name"
 
     if [ ! -d "$sddm_src" ]; then

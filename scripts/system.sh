@@ -5,7 +5,7 @@ setup_sddm() {
     section "Setting up SDDM"
 
     local theme_name="elaina-sddm"
-    local sddm_src="$RICE/sddm/theme"
+    local sddm_src="$RICE/.config/sddm/theme"
     local sddm_dst="/usr/share/sddm/themes/$theme_name"
 
     if [ ! -d "$sddm_src" ]; then
@@ -66,7 +66,7 @@ setup_sandbox_image() {
 
     for variant in arch debian; do
         local containerfile="$containers_dir/Containerfile-$variant"
-        local image="localhost/${variant}-fish"
+        local image="localhost/${variant}-eph"
 
         if [ ! -f "$containerfile" ]; then
             warn "$containerfile not found, skipping $variant image"

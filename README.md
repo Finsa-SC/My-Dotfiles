@@ -8,7 +8,7 @@ This project started as a personal environment for penetration testing and every
 
 The configuration is designed to be modular, customizable, and reproducible through an installation script.
 
-> **Current version:** 1.2.0  
+> **Current version:** 1.4.1
 > **Platform:** Arch Linux  
 > **Window manager:** Hyprland  
 > **Desktop shell:** Quickshell  
@@ -145,6 +145,7 @@ The configuration includes shortcuts for:
 | Change wallpaper | `Super + W` |
 | Clipboard history | `Super + V` |
 | Lock screen | `Super + L` |
+| Power Panel | `Super + P` |
 | Screenshot | `Super + Shift + S` |
 | Save screenshot | `Super + Ctrl + S` |
 | Color picker | `Super + Shift + P` |
@@ -283,6 +284,11 @@ The shell includes a custom notification card interface and a startup splash scr
 
 ![Power Menu](docs/screenshots/power.png)
 
+The power panel can be opened using:
+
+```text
+Super + D
+```
 The power menu provides controls for:
 
 - Sleep.
@@ -291,6 +297,7 @@ The power menu provides controls for:
 - Lock.
 - Hibernate.
 - Reboot.
+- Notification history
 
 ## Fish Shell
 

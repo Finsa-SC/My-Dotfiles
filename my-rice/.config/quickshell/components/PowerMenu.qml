@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Io
 import "../theme"
 
 PopupWindow {
@@ -16,6 +17,15 @@ PopupWindow {
     implicitHeight: 120
     visible: false
     color: "transparent"
+
+    IpcHandler {
+        target: "power"
+
+        function toggle() {
+            powerMenu.visible = !powerMenu.visible
+        }
+    }
+
 
     Rectangle {
         anchors.fill: parent

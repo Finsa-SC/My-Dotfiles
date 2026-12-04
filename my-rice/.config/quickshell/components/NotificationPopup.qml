@@ -1,5 +1,7 @@
+
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Io
 import QtQuick
 import Quickshell.Services.Notifications
 
@@ -20,8 +22,20 @@ PanelWindow {
     readonly property int maxVisible: 3
     readonly property int cardWidth: 420
 
+    readonly property string dataDir:
+        (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share"))
+        + "/quickshell/notifications"
+
+    readonly property string historyPath:
+        dataDir + "/history.json"
+
     property var pendingQueue: []
     property int nextUid: 0
+
+    // Notification history
+    property var historyEntries: []
+    property var pendingHistoryWrites: []
+    property bool historyLoaded: false
 
     implicitHeight: activeModel.count > 0
         ? topMarginVal + activeModel.count * cardHeight + 20
@@ -29,6 +43,99 @@ PanelWindow {
 
     ListModel {
         id: activeModel
+    }
+
+    // Create storage directory
+    Process {
+        id: createStorage
+
+        command: [
+            "mkdir",
+            "-p",
+            notifWindow.dataDir
+        ]
+
+        running: true
+
+        onExited: (exitCode) => {
+            if (exitCode !== 0) {
+                console.error(
+                    "[Notification] Failed to create storage directory:",
+                    exitCode
+                )
+                return
+            }
+
+            historyFile.path = notifWindow.historyPath
+
+            console.log(
+                "[Notification] Storage initialized:",
+                notifWindow.historyPath
+            )
+        }
+    }
+
+    // Persistent notification history
+    FileView {
+        id: historyFile
+
+        path: ""
+        atomicWrites: true
+
+        onLoaded: {
+            try {
+                const content = text().trim()
+
+                const parsed = content
+                    ? JSON.parse(content)
+                    : []
+
+                if (!Array.isArray(parsed))
+                    throw new Error("Invalid notification history format")
+
+                notifWindow.historyEntries = parsed
+
+                console.log(
+                    "[Notification] History loaded:",
+                    parsed.length
+                )
+
+            } catch (error) {
+                console.error(
+                    "[Notification] Failed to parse history:",
+                    error
+                )
+
+                notifWindow.historyEntries = []
+            }
+
+            notifWindow.historyLoaded = true
+
+            notifWindow.flushHistoryWrites()
+        }
+
+        onLoadFailed: (error) => {
+            console.log(
+                "[Notification] History unavailable, starting fresh:",
+                error
+            )
+
+            notifWindow.historyEntries = []
+            notifWindow.historyLoaded = true
+
+            notifWindow.flushHistoryWrites()
+        }
+
+        onSaved: {
+            console.log("[Notification] History saved")
+        }
+
+        onSaveFailed: (error) => {
+            console.error(
+                "[Notification] Failed to save history:",
+                error
+            )
+        }
     }
 
     // Notification server
@@ -51,19 +158,17 @@ PanelWindow {
                 urgency: notif.urgency !== undefined
                     ? Number(notif.urgency)
                     : 1,
-                id: notif.id || 0
+                id: notif.id || 0,
+                timestamp: new Date().toISOString()
             }
-            console.log("=== NOTIFICATION DATA ===")
-                console.log("App:", notif.appName)
-                console.log("Summary:", notif.summary)
-                console.log("Body:", notif.body)
-                console.log("Urgency:", notif.urgency)
-                console.log("=========================")
 
             console.log(
                 "[Notification] Received:",
                 d.summary
             )
+
+            // Save every incoming notification
+            notifWindow.saveNotification(d)
 
             if (activeModel.count < maxVisible) {
                 activeModel.append(d)
@@ -80,7 +185,55 @@ PanelWindow {
         }
     }
 
+    // ----------------------------------------
+    // History management
+    // ----------------------------------------
+
+    function saveNotification(notification) {
+        if (!historyLoaded) {
+            pendingHistoryWrites = [
+                ...pendingHistoryWrites,
+                notification
+            ]
+
+            return
+        }
+
+        historyEntries = [
+            ...historyEntries,
+            notification
+        ]
+
+        persistHistory()
+    }
+
+    function flushHistoryWrites() {
+        if (pendingHistoryWrites.length === 0)
+            return
+
+        historyEntries = [
+            ...historyEntries,
+            ...pendingHistoryWrites
+        ]
+
+        pendingHistoryWrites = []
+
+        persistHistory()
+    }
+
+    function persistHistory() {
+        if (!historyLoaded)
+            return
+
+        historyFile.setText(
+            JSON.stringify(historyEntries, null, 2)
+        )
+    }
+
+    // ----------------------------------------
     // Queue management
+    // ----------------------------------------
+
     function enqueueNotification(notification) {
         pendingQueue = [
             ...pendingQueue,
@@ -162,7 +315,10 @@ PanelWindow {
         fillSlots()
     }
 
+    // ----------------------------------------
     // Notification container
+    // ----------------------------------------
+
     Item {
         anchors {
             top: parent.top

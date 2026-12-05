@@ -42,6 +42,8 @@ PanelWindow {
 
     // Activity states
     property bool recording: false
+    property bool recordingPaused: false
+    property string recordingTime: "00:00:00"
     property bool downloading: false
     property bool microphoneInUse: false
 
@@ -50,7 +52,7 @@ PanelWindow {
         (recording ? 1 : 0) +
         (downloading ? 1 : 0)
 
-    // Recording state
+    // OBS recording state: true|HH:MM:SS|paused
     FileView {
         id: recordingState
 
@@ -59,9 +61,47 @@ PanelWindow {
 
         watchChanges: true
 
-        onLoaded: {
-            triggerZone.recording = text().trim() === "true"
+        function applyState() {
+            const value = text().trim()
+
+            // Backward compatibility with the old true/false file format.
+            if (value === "true" || value === "false") {
+                triggerZone.recording = value === "true"
+                triggerZone.recordingPaused = false
+                if (!triggerZone.recording)
+                    triggerZone.recordingTime = "00:00:00"
+                return
+            }
+
+            const fields = value.split("|")
+            if (fields.length < 3)
+                return
+
+            triggerZone.recording = fields[0] === "true"
+            triggerZone.recordingTime = fields[1] || "00:00:00"
+            triggerZone.recordingPaused = fields[2] === "true"
+
+            if (!triggerZone.recording) {
+                triggerZone.recordingPaused = false
+                triggerZone.recordingTime = "00:00:00"
+            }
         }
+
+        onLoaded: applyState()
+        onFileChanged: reload()
+
+        onLoadFailed: error => {
+            console.warn("[OBS] Unable to read recording state:", error)
+        }
+    }
+
+    // Fallback polling also handles the file being created after Quickshell starts.
+    Timer {
+        interval: 500
+        running: true
+        repeat: true
+
+        onTriggered: recordingState.reload()
     }
 
     Process {
@@ -288,7 +328,10 @@ PanelWindow {
 
         visible: true
 
-        width: 90 + (triggerZone.activeIndicators * 24)
+        width: 90 +
+            (triggerZone.microphoneInUse ? 24 : 0) +
+            (triggerZone.downloading ? 24 : 0) +
+            (triggerZone.recording ? 76 : 0)
         height: 28
         radius: 14
 
@@ -415,10 +458,13 @@ PanelWindow {
                                 height: 6
                                 radius: 3
 
-                                color: "#ed8796"
+                                color: triggerZone.recordingPaused
+                                    ? "#eed49f"
+                                    : "#ed8796"
 
                                 SequentialAnimation {
-                                    running: triggerZone.recording
+                                    running: triggerZone.recording &&
+                                        !triggerZone.recordingPaused
                                     loops: Animation.Infinite
 
                                     NumberAnimation {
@@ -435,6 +481,23 @@ PanelWindow {
                                         duration: 650
                                     }
                                 }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                visible: triggerZone.recording
+
+                                text: triggerZone.recordingTime +
+                                    (triggerZone.recordingPaused ? " PAUSED" : "")
+
+                                color: triggerZone.recordingPaused
+                                    ? "#eed49f"
+                                    : "#ed8796"
+
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 9
+                                font.weight: Font.Medium
                             }
                         }
                     }

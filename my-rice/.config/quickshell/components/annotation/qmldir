@@ -1,0 +1,4 @@
+module Quickshell.Annotation
+
+Annotation 1.0 Annotation.qml
+AnnotationToolbar 1.0 AnnotationToolbar.qml

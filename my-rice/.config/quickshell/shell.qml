@@ -1,8 +1,8 @@
-
 import Quickshell
 import Quickshell.Io
 import QtQuick
 import "./components"
+import "components/annotation"
 
 ShellRoot {
     id: root
@@ -523,6 +523,26 @@ ShellRoot {
                 environmentLoader.item.close()
             else
                 environmentLoader.item.open()
+        }
+    }
+
+    // ─────────────────────────────────────
+    // Screen annotation
+    // ─────────────────────────────────────
+
+    Annotation {
+        id: annotation
+    }
+
+    IpcHandler {
+        target: "annotation"
+
+        function toggle(): void {
+            if (annotation.visible) {
+                annotation.closeAnnotation()
+            } else {
+                annotation.visible = true
+            }
         }
     }
 }

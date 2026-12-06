@@ -47,4 +47,32 @@ Singleton {
     // Connected network
     property string wifiConnected: "#99a6da95"
     property string wifiConnectedBorder: "#a6da95"
+
+
+    // ── Catppuccin Mocha ──
+    property string mochaBase:       "#1e1e2e"
+    property string mochaMantle:     "#181825"
+    property string mochaCrust:      "#11111b"
+
+    property string mochaSurface0:   "#313244"
+    property string mochaSurface1:   "#45475a"
+    property string mochaSurface2:   "#585b70"
+
+    property string mochaText:       "#cdd6f4"
+    property string mochaSubtext:    "#a6adc8"
+
+    property string mochaRosewater:  "#f5e0dc"
+    property string mochaFlamingo:   "#f2cdcd"
+    property string mochaPink:       "#f5c2e7"
+    property string mochaMauve:      "#cba6f7"
+    property string mochaRed:        "#f38ba8"
+    property string mochaMaroon:     "#eba0ac"
+    property string mochaPeach:      "#fab387"
+    property string mochaYellow:     "#f9e2af"
+    property string mochaGreen:      "#a6e3a1"
+    property string mochaTeal:       "#94e2d5"
+    property string mochaSky:        "#89dceb"
+    property string mochaSapphire:   "#74c7ec"
+    property string mochaBlue:       "#89b4fa"
+    property string mochaLavender:   "#b4befe"
 }

@@ -188,6 +188,7 @@ end)
 hl.bind(kbChangeWallpaper, hl.dsp.exec_cmd("qs ipc -p " .. os.getenv("HOME") .. "/.config/quickshell call wallpaper toggle"), { repeating = false })
 hl.bind(kbLauncher, hl.dsp.exec_cmd("qs ipc -p " .. os.getenv("HOME") .. "/.config/quickshell call drawer toggle"), { repeating = false })
 hl.bind(kbPower, hl.dsp.exec_cmd("qs ipc -p " .. os.getenv("HOME") .. "/.config/quickshell call power toggle"), { repeating = false })
+hl.bind(kbAnnotation, hl.dsp.exec_cmd("qs ipc -p " .. os.getenv("HOME") .. "/.config/quickshell call annotation toggle"), { repeating = false })
 
 -- Security
 hl.bind(kbDebianSandbox, hl.dsp.exec_cmd("kitty --title='Sandbox' $HOME/.config/scripts/debian-sandbox.sh"))

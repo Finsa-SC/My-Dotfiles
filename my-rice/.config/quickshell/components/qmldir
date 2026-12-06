@@ -24,3 +24,4 @@ GroupLabel 1.0 GroupLabel.qml
 EnvironmentTrigger 1.0 EnvironmentTrigger.qml
 SplashScreen 1.0 SplashScreen.qml
 FeatureControl 1.0 FeatureControl.qml
+UtilitiesPanel 1.0 utilities/UtilitiesPanel.qml

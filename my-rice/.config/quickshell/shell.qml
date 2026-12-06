@@ -398,6 +398,33 @@ ShellRoot {
     }
 
     // ─────────────────────────────────────
+    // Utilities panel
+    // ─────────────────────────────────────
+
+    Loader {
+        id: utilitiesLoader
+
+        active: root.configLoaded
+
+        sourceComponent: Component {
+            UtilitiesPanel {}
+        }
+    }
+
+    IpcHandler {
+        target: "utilities"
+
+        function toggle(): void {
+            if (!utilitiesLoader.item) return
+
+            if (utilitiesLoader.item._open)
+                utilitiesLoader.item.close()
+            else
+                utilitiesLoader.item.open()
+        }
+    }
+
+    // ─────────────────────────────────────
     // Clipboard history
     // ─────────────────────────────────────
 

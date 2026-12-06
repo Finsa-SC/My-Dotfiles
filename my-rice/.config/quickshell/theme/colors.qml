@@ -36,4 +36,15 @@ Singleton {
     property string batteryLow:  "#ed8796"   // Red
     property string wifiOn:      "#a6da95"   // Green
     property string wifiOff:     "#ed8796"   // Red
+
+    // Signal strength
+    property string signalVeryGood: "#a6da95" // Green
+    property string signalGood:     "#8bd5ca" // Teal
+    property string signalFair:     "#eed49f" // Yellow
+    property string signalBad:      "#f5a97f" // Peach
+    property string signalVeryBad:  "#ed8796" // Red
+
+    // Connected network
+    property string wifiConnected: "#99a6da95"
+    property string wifiConnectedBorder: "#a6da95"
 }

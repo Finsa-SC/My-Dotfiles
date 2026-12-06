@@ -143,6 +143,7 @@ PanelWindow {
 
     // ─── Clock pill ───
     Rectangle {
+        id: clockPill
         anchors {
             top: environmentPill.bottom
             horizontalCenter: parent.horizontalCenter
@@ -181,6 +182,64 @@ PanelWindow {
         Timer {
             interval: 1000; running: true; repeat: true
             onTriggered: { }
+        }
+    }
+
+    // ─── Utilities button ───
+    Rectangle {
+        id: utilitiesButton
+
+        anchors {
+            top: clockPill.bottom
+            horizontalCenter: parent.horizontalCenter
+        }
+        anchors.topMargin: 8
+
+        width: 38
+        height: 38
+        radius: 12
+
+        color: utilitiesMouse.containsMouse
+            ? Colors.accentDim
+            : Colors.panelBg
+
+        border.color: utilitiesMouse.containsMouse
+            ? Colors.accent
+            : Colors.panelBorder
+        border.width: 1
+
+        Behavior on color {
+            ColorAnimation { duration: 180 }
+        }
+
+        Behavior on border.color {
+            ColorAnimation { duration: 180 }
+        }
+
+        Text {
+            anchors.centerIn: parent
+            text: "󰒓"
+            font.pixelSize: 19
+            color: Colors.textPrimary
+        }
+
+        MouseArea {
+            id: utilitiesMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+
+            onClicked: {
+                toggleUtilities.running = false
+                toggleUtilities.running = true
+            }
+        }
+
+        Process {
+            id: toggleUtilities
+
+            command: ["qs", "ipc", "call", "utilities", "toggle"]
+            running: false
         }
     }
 

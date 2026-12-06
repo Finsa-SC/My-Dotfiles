@@ -10,10 +10,10 @@ PanelWindow {
     id: root
 
     property bool _open: false
-    property bool bluetoothEnabled: false
 
-    width: 220
-    height: panelContent.implicitHeight + 24
+    // Ukuran panel mengikuti konten + padding 12px di setiap sisi.
+    implicitWidth: panelContent.implicitWidth + 24
+    implicitHeight: panelContent.implicitHeight + 24
 
     anchors {
         top: true
@@ -33,66 +33,13 @@ PanelWindow {
 
     function open(): void {
         _open = true
-        refreshBluetooth()
+        wifiTile.refresh()
+        bluetoothTile.refresh()
     }
 
     function close(): void {
         _open = false
     }
-
-    function runProcess(proc): void {
-        proc.running = false
-        proc.running = true
-    }
-
-    // ─────────────────────────────────
-    // Bluetooth
-    // ─────────────────────────────────
-
-    function refreshBluetooth(): void {
-        runProcess(bluetoothStatus)
-    }
-
-    function toggleBluetooth(): void {
-        bluetoothToggle.command = [
-            "bluetoothctl", "power",
-            bluetoothEnabled ? "off" : "on"
-        ]
-
-        runProcess(bluetoothToggle)
-    }
-
-    Process {
-        id: bluetoothStatus
-
-        command: ["bluetoothctl", "show"]
-        running: false
-
-        stdout: SplitParser {
-            onRead: data => {
-                let line = data.trim()
-
-                if (line.startsWith("Powered:")) {
-                    root.bluetoothEnabled =
-                        line.split(":")[1].trim() === "yes"
-                }
-            }
-        }
-    }
-
-    Process {
-        id: bluetoothToggle
-
-        running: false
-
-        onExited: {
-            root.refreshBluetooth()
-        }
-    }
-
-    // ─────────────────────────────────
-    // Quick Settings
-    // ─────────────────────────────────
 
     Rectangle {
         anchors.fill: parent
@@ -128,16 +75,16 @@ PanelWindow {
                 }
 
                 Item {
-                    width: 1
-                    height: 1
+                    Layout.fillWidth: true
                 }
 
                 Text {
-                    anchors.verticalCenter: parent.verticalCenter
-
                     text: "×"
                     color: Colors.textSecondary
                     font.pixelSize: 21
+
+                    anchors.right: parent.right
+                    anchors.top: parent.top
 
                     MouseArea {
                         anchors.fill: parent
@@ -150,14 +97,17 @@ PanelWindow {
 
             // Tiles
             Row {
-                width: parent.width
                 spacing: 8
 
                 WifiTile {
-                    width: (parent.width - 8) * 0.62
+                    id: wifiTile
+                    width: 110
                 }
 
-                // BluetoothTile nanti di sini
+                BluetoothTile {
+                    id: bluetoothTile
+                    width: 90
+                }
             }
         }
     }

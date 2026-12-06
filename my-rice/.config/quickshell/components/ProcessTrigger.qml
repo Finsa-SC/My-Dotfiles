@@ -1,4 +1,3 @@
-
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -146,10 +145,7 @@ PanelWindow {
             splitMarker: "\n"
 
             onRead: data => {
-                console.log("[DownloadMonitor] stdout:", JSON.stringify(data))
-
                 triggerZone.downloading = data.trim() === "true"
-                console.log("[DownloadMonitor] downloading:", triggerZone.downloading)
             }
         }
 

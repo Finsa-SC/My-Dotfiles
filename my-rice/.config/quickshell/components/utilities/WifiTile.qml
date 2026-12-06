@@ -30,6 +30,16 @@ Rectangle {
     property string gateway: ""
     property string dns: ""
 
+    property bool passwordDialogOpen: false
+    property string pendingSsid: ""
+    property string wifiActionMode: ""
+    property string pendingProfile: ""
+    property string wifiError: ""
+
+    property var profileCandidates: []
+    property int profileIndex: 0
+    property string profileSsidValue: ""
+
     implicitHeight: 66
     radius: 11
 
@@ -49,6 +59,51 @@ Rectangle {
     function runProcess(proc) {
         proc.running = false
         proc.running = true
+    }
+
+    function tryNextProfile() {
+        if (profileIndex >= profileCandidates.length) {
+            // Tidak ada profile tersimpan yang cocok dengan SSID.
+            let network = getNetwork(pendingSsid)
+
+            if (!network) {
+                message = "Network not found. Please scan again."
+                wifiActionMode = ""
+                return
+            }
+
+            if (network.security !== "") {
+                password = ""
+                passwordDialogOpen = true
+                message = "No saved credentials found"
+                return
+            }
+
+            // Jaringan terbuka: langsung hubungkan.
+            wifiActionMode = "connect-new"
+
+            wifiAction.command = [
+                "nmcli", "--wait", "20",
+                "device", "wifi", "connect",
+                pendingSsid
+            ]
+
+            message = "Connecting to " + pendingSsid + "..."
+            runProcess(wifiAction)
+            return
+        }
+
+        let candidate = profileCandidates[profileIndex]
+
+        profileSsidValue = ""
+
+        profileSsidLookup.command = [
+            "nmcli", "-g", "802-11-wireless.ssid",
+            "connection", "show",
+            "uuid", candidate.uuid
+        ]
+
+        runProcess(profileSsidLookup)
     }
 
     function splitNmcli(line) {
@@ -90,6 +145,8 @@ Rectangle {
         runProcess(radioStatus)
         runProcess(activeProfile)
         runProcess(activeSsid)
+
+        runProcess(savedProfiles)
     }
 
     function scan() {
@@ -111,39 +168,67 @@ Rectangle {
     }
 
     function connect(ssid) {
-        if (!ssid)
+        if (!ssid || !wifiEnabled)
             return
 
-        let network = getNetwork(ssid)
+        selectedSsid = ssid
+        pendingSsid = ssid
 
-        if (!network)
+        pendingProfile = ""
+        profileCandidates = []
+        profileIndex = 0
+        profileSsidValue = ""
+
+        password = ""
+        wifiError = ""
+        message = ""
+
+        profileLookup.command = [
+            "nmcli", "-t", "-e", "yes",
+            "-f", "NAME,UUID,TYPE",
+            "connection", "show"
+        ]
+
+        wifiActionMode = "profile-lookup"
+        message = "Checking saved connections..."
+
+        runProcess(profileLookup)
+    }
+
+    function submitPassword() {
+        if (!password || !pendingSsid)
             return
 
-        // Use an existing saved profile first.
-        // This avoids asking for the password again.
-        if (network.saved && network.savedProfile !== "") {
-            wifiAction.command = [
-                "nmcli", "connection", "up",
-                "id", network.savedProfile
+        passwordDialogOpen = false
+        wifiError = ""
+
+        // Existing saved profile: update its credentials.
+        if (pendingProfile !== "") {
+            profilePassword.command = [
+                "nmcli", "connection", "modify",
+                "id", pendingProfile,
+                "wifi-sec.psk", password
             ]
-        } else {
-            if (network.security !== "" && !password.length) {
-                message = "Password required"
-                return
-            }
 
-            wifiAction.command = network.security !== ""
-                ? [
-                    "nmcli", "device", "wifi", "connect",
-                    ssid, "password", password
-                ]
-                : [
-                    "nmcli", "device", "wifi", "connect",
-                    ssid
-                ]
+            wifiActionMode = "saved-update"
+            message = "Updating saved credentials..."
+
+            runProcess(profilePassword)
+            return
         }
 
-        message = "Connecting to " + ssid + "..."
+        // No saved profile: create a new connection.
+        wifiActionMode = "connect-new"
+
+        wifiAction.command = [
+            "nmcli", "--wait", "20",
+            "device", "wifi", "connect",
+            pendingSsid,
+            "password", password
+        ]
+
+        message = "Connecting to " + pendingSsid + "..."
+
         runProcess(wifiAction)
     }
 
@@ -436,6 +521,117 @@ Rectangle {
         }
     }
 
+    Process {
+        id: profilePassword
+
+        running: false
+
+        stderr: SplitParser {
+            onRead: data => {
+                root.wifiError += data
+            }
+        }
+
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                root.passwordDialogOpen = true
+                root.message = root.wifiError.trim()
+                    || "Failed to update credentials"
+
+                root.wifiError = ""
+                return
+            }
+
+            root.wifiError = ""
+            root.wifiActionMode = "saved-update-connect"
+
+            wifiAction.command = [
+                "nmcli", "--wait", "20",
+                "connection", "up",
+                "id", root.pendingProfile
+            ]
+
+            root.message = "Connecting with updated credentials..."
+
+            root.runProcess(wifiAction)
+        }
+    }
+
+    Process {
+        id: profileLookup
+
+        running: false
+
+        stdout: SplitParser {
+            onRead: data => {
+                let fields = root.splitNmcli(data.trim())
+
+                if (fields.length < 3)
+                    return
+
+                // Format: NAME:UUID:TYPE
+                if (fields[2] !== "802-11-wireless")
+                    return
+
+                root.profileCandidates.push({
+                    name: fields[0],
+                    uuid: fields[1]
+                })
+            }
+        }
+
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                root.message = "Unable to list saved connections"
+                root.wifiActionMode = ""
+                return
+            }
+
+            root.profileIndex = 0
+            root.tryNextProfile()
+        }
+    }
+
+    Process {
+        id: profileSsidLookup
+
+        running: false
+
+        stdout: SplitParser {
+            onRead: data => {
+                root.profileSsidValue += data.trim()
+            }
+        }
+
+        onExited: (exitCode, exitStatus) => {
+            let candidate = root.profileCandidates[root.profileIndex]
+
+            if (
+                exitCode === 0 &&
+                root.profileSsidValue === root.pendingSsid
+            ) {
+                // Profile ditemukan. Coba koneksi menggunakan kredensial tersimpan.
+                root.pendingProfile = candidate.name
+                root.wifiError = ""
+                root.wifiActionMode = "saved-attempt"
+
+                wifiAction.command = [
+                    "nmcli", "--wait", "20",
+                    "connection", "up",
+                    "uuid", candidate.uuid
+                ]
+
+                root.message = "Trying saved credentials..."
+                root.runProcess(wifiAction)
+                return
+            }
+
+            // Profile ini bukan untuk SSID yang dicari.
+            root.profileIndex++
+            root.tryNextProfile()
+        }
+    }
+
     // ─────────────────────────────────
     // Wi-Fi actions
     // ─────────────────────────────────
@@ -456,12 +652,52 @@ Rectangle {
 
         running: false
 
-        onExited: (exitCode, exitStatus) => {
-            root.password = ""
+        stderr: SplitParser {
+            onRead: data => {
+                root.wifiError += data
+            }
+        }
 
-            root.message = exitCode === 0
-                ? "Network state refreshed"
-                : "Network operation failed"
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+
+                let authenticationRequired =
+                    /secrets were required|no agents were available|password.*required|802-11-wireless-security\.psk/i
+                    .test(root.wifiError)
+
+                // Saved profile exists, but NetworkManager needs credentials.
+                if (
+                    (
+                        root.wifiActionMode === "saved-attempt"
+                        || root.wifiActionMode === "saved-update-connect"
+                        || root.wifiActionMode === "connect-new"
+                    )
+                    && authenticationRequired
+                ) {
+                    root.password = ""
+                    root.passwordDialogOpen = true
+
+                    root.message = "Authentication required for " + root.pendingSsid
+                    return
+                }
+
+                // Other failures should NOT request a password.
+                root.message = root.wifiError.trim()
+                    || "Connection failed (exit code " + exitCode + ")"
+
+                root.wifiActionMode = ""
+                root.wifiError = ""
+
+                return
+            }
+
+            root.password = ""
+            root.passwordDialogOpen = false
+            root.wifiActionMode = ""
+            root.wifiError = ""
+            root.pendingProfile = ""
+
+            root.message = "Connected successfully"
 
             root.refresh()
         }
@@ -603,6 +839,7 @@ Rectangle {
                     height: 25
 
                     Text {
+                        id: panel_title
                         text: "Wi-Fi Networks"
                         color: Colors.textPrimary
                         font.pixelSize: 13
@@ -617,12 +854,13 @@ Rectangle {
                     }
 
                     Text {
-                        text: root.scanning ? "Scanning..." : "↻"
+                        text: root.scanning ? " Scanning..." : " ↻"
 
                         color: Colors.accent
                         font.pixelSize: 15
 
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: panel_title.right
+
 
                         MouseArea {
                             anchors.fill: parent
@@ -639,7 +877,10 @@ Rectangle {
                         color: Colors.textSecondary
                         font.pixelSize: 20
 
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors {
+                            right: parent.right
+                            top: parent.top
+                        }
 
                         MouseArea {
                             anchors.fill: parent
@@ -948,67 +1189,6 @@ Rectangle {
                         }
                     }
 
-                    // Password input
-                    Rectangle {
-                        width: parent.width
-                        height: 36
-
-                        radius: 8
-                        color: Colors.surface
-
-                        border.width: 1
-                        border.color: Colors.panelBorder
-
-                        visible: {
-                            let network = root.getNetwork(root.selectedSsid)
-
-                            return network
-                                && network.security !== ""
-                                && !network.inUse
-                                && !network.saved
-                        }
-
-                        TextInput {
-                            anchors {
-                                fill: parent
-                                leftMargin: 10
-                                rightMargin: 10
-                            }
-
-                            verticalAlignment: TextInput.AlignVCenter
-
-                            color: Colors.textPrimary
-                            font.pixelSize: 11
-
-                            echoMode: TextInput.Password
-                            passwordCharacter: "●"
-
-                            clip: true
-
-                            text: root.password
-
-                            onTextChanged: {
-                                if (root.password !== text)
-                                    root.password = text
-                            }
-
-                            onAccepted: root.connect(root.selectedSsid)
-
-                            Text {
-                                anchors.fill: parent
-
-                                verticalAlignment: Text.AlignVCenter
-
-                                text: "Password"
-                                color: Colors.textSecondary
-
-                                font.pixelSize: 11
-
-                                visible: parent.text.length === 0
-                            }
-                        }
-                    }
-
                     // Action buttons
                     Row {
                         spacing: 7
@@ -1092,5 +1272,176 @@ Rectangle {
         }
     }
 
+    PopupWindow {
+        id: passwordPopup
+
+        anchor.item: root
+        anchor.edges: Edges.Top | Edges.Left
+        anchor.gravity: Edges.Top | Edges.Left
+
+        anchor.rect: Qt.rect(
+            (root.Window.width - width) / 2,
+            (root.Window.height - height) / 2,
+            width,
+            height
+        )
+
+        visible: root.passwordDialogOpen
+
+        width: 300
+        height: 165
+
+        color: "transparent"
+
+        Rectangle {
+            anchors.fill: parent
+
+            radius: 14
+            color: Colors.panelBg
+
+            border.width: 1
+            border.color: Colors.panelBorder
+
+            Column {
+                anchors {
+                    fill: parent
+                    margins: 14
+                }
+
+                spacing: 11
+
+                Text {
+                    text: "Enter Wi-Fi Password"
+
+                    color: Colors.textPrimary
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+
+                Text {
+                    text: "Enter password for " + root.pendingSsid
+
+                    color: Colors.textSecondary
+                    font.pixelSize: 10
+
+                    width: parent.width
+                    elide: Text.ElideRight
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 34
+
+                    radius: 8
+                    color: Colors.surface
+
+                    border.width: 1
+                    border.color: Colors.panelBorder
+
+                    TextInput {
+                        id: passwordInput
+
+                        anchors {
+                            fill: parent
+                            leftMargin: 10
+                            rightMargin: 10
+                        }
+
+                        verticalAlignment: TextInput.AlignVCenter
+
+                        color: Colors.textPrimary
+                        font.pixelSize: 11
+
+                        echoMode: TextInput.Password
+                        passwordCharacter: "●"
+
+                        clip: true
+                        focus: root.passwordDialogOpen
+
+                        text: root.password
+
+                        onTextChanged: {
+                            if (root.password !== text)
+                                root.password = text
+                        }
+
+                        onAccepted: root.submitPassword()
+
+                        Text {
+                            anchors.fill: parent
+
+                            verticalAlignment: Text.AlignVCenter
+
+                            text: "Password"
+                            color: Colors.textSecondary
+
+                            font.pixelSize: 11
+
+                            visible: passwordInput.text.length === 0
+                        }
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: 8
+
+                    Rectangle {
+                        width: (parent.width - 8) / 2
+                        height: 30
+
+                        radius: 7
+                        color: Colors.surface
+
+                        Text {
+                            anchors.centerIn: parent
+
+                            text: "Cancel"
+                            color: Colors.textSecondary
+                            font.pixelSize: 10
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+
+                            cursorShape: Qt.PointingHandCursor
+
+                            onClicked: {
+                                root.password = ""
+                                root.pendingSsid = ""
+                                root.passwordDialogOpen = false
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: (parent.width - 8) / 2
+                        height: 30
+
+                        radius: 7
+                        color: Colors.accentDim
+
+                        Text {
+                            anchors.centerIn: parent
+
+                            text: "Connect"
+                            color: Colors.textPrimary
+
+                            font.pixelSize: 10
+                            font.bold: true
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+
+                            cursorShape: Qt.PointingHandCursor
+
+                            onClicked: root.submitPassword()
+                        }
+                    }
+                }
+            }
+        }
+    }
     Component.onCompleted: refresh()
 }

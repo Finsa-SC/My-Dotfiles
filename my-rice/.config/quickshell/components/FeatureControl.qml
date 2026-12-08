@@ -31,7 +31,8 @@ PopupWindow {
         { key: "environment", label: "Environment" },
         { key: "expand", label: "Expand Panel" },
         { key: "splash", label: "Splash Screen" },
-        { key: "processTriggerEffects", label: "Process Trigger Effects" }
+        { key: "processTriggerEffects", label: "Process Trigger Effects" },
+        { key: "animation", label: "Animation" },
     ]
 
     Rectangle {

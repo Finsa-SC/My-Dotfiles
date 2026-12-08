@@ -1,0 +1,5 @@
+module components.utilities
+
+UtilitiesPanel 1.0 UtilitiesPanel.qml
+WifiTile 1.0 WifiTile.qml
+BluetoothTile 1.0 BluetoothTile.qml

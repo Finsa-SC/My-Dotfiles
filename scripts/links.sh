@@ -109,6 +109,139 @@ setup_vim() {
     success "vim config ${DIM}→ $dst${RESET}"
 }
 
+link_obs_script() {
+    section "Linking OBS recording indicator"
+
+    local src="$CONFIG/obs-studio/scripts/recording-indicator.lua"
+    local obs_config="${XDG_CONFIG_HOME:-$HOME/.config}/obs-studio"
+    local dst_dir="$obs_config/scripts"
+    local dst="$dst_dir/recording-indicator.lua"
+    local basic_ini="$obs_config/basic.ini"
+    local scenes_dir="$obs_config/basic/scenes"
+
+    if [ ! -f "$src" ]; then
+        warn "OBS recording indicator not found, skipping"
+        return 0
+    fi
+
+    mkdir -p "$dst_dir"
+
+    # Preserve an existing regular file.
+    if [ -e "$dst" ] && [ ! -L "$dst" ]; then
+        mv "$dst" "${dst}.bak"
+    fi
+
+    ln -sfn "$src" "$dst"
+    success "OBS script symlink created"
+
+    # OBS must be closed before editing its Scene Collection.
+    if pgrep -x obs >/dev/null || pgrep -x obs-studio >/dev/null; then
+        warn "OBS is running. Close OBS and rerun the installer to register the script."
+        return 0
+    fi
+
+    if [ ! -f "$basic_ini" ]; then
+        warn "OBS basic.ini not found, skipping registration"
+        return 0
+    fi
+
+    python3 - "$basic_ini" "$scenes_dir" "$dst" <<'PY'
+import configparser
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+basic_ini, scenes_dir, script_path = sys.argv[1:]
+
+config = configparser.ConfigParser()
+config.optionxform = str
+
+if not config.read(basic_ini):
+    raise SystemExit("Cannot read OBS basic.ini")
+
+collection = config.get(
+    "Basic",
+    "SceneCollectionFile",
+    fallback=""
+).strip()
+
+if not collection:
+    collection = config.get(
+        "Basic",
+        "SceneCollection",
+        fallback=""
+    ).strip()
+
+if not collection:
+    raise SystemExit("Cannot determine active Scene Collection")
+
+if not collection.endswith(".json"):
+    collection += ".json"
+
+scene_file = os.path.join(scenes_dir, collection)
+
+if not os.path.isfile(scene_file):
+    raise SystemExit(f"Scene Collection not found: {scene_file}")
+
+with open(scene_file, encoding="utf-8") as f:
+    data = json.load(f)
+
+modules = data.setdefault("modules", {})
+scripts = modules.setdefault("scripts-tool", [])
+
+if not isinstance(scripts, list):
+    raise SystemExit("Invalid scripts-tool configuration")
+
+script_path = os.path.abspath(script_path)
+
+# Avoid duplicate registration.
+registered = any(
+    os.path.realpath(item.get("path", "")) == os.path.realpath(script_path)
+    for item in scripts
+    if isinstance(item, dict)
+)
+
+if registered:
+    print("Recording indicator is already registered.")
+    raise SystemExit(0)
+
+scripts.append({
+    "path": script_path,
+    "settings": {}
+})
+
+# Keep a backup before changing the collection.
+shutil.copy2(scene_file, scene_file + ".bak")
+
+fd, temp_path = tempfile.mkstemp(
+    dir=os.path.dirname(scene_file),
+    suffix=".tmp"
+)
+
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=4, ensure_ascii=False)
+        f.write("\n")
+
+    shutil.copystat(scene_file, temp_path)
+    os.replace(temp_path, scene_file)
+except Exception:
+    if os.path.exists(temp_path):
+        os.unlink(temp_path)
+    raise
+
+print(f"Registered recording indicator in {collection}")
+PY
+
+    if [ $? -eq 0 ]; then
+        success "OBS recording indicator registered"
+    else
+        error "Failed to register OBS recording indicator"
+    fi
+}
+
 # ── Symlink configs
 link_configs() {
     section "Linking configs"
@@ -118,7 +251,15 @@ link_configs() {
         return
     fi
 
-    local skip_list=("Wallpapers" "fastfetch" "assets" "fish-sandbox" "vim" "sddm")
+    local skip_list=(
+        "Wallpapers"
+        "fastfetch"
+        "assets"
+        "fish-sandbox"
+        "vim"
+        "sddm"
+        "obs-studio"
+    )
 
     for src in "$CONFIG"/*/; do
         local name dst
@@ -144,6 +285,9 @@ link_configs() {
         ln -sfn "$src" "$dst"
         success "${BOLD}$name${RESET} ${DIM}→ $dst${RESET}"
     done
+
+    # OBS: link only the Lua script, preserve existing OBS config
+    link_obs_script
 }
 
 # ── Link assets

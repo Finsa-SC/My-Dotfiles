@@ -80,6 +80,8 @@ pacman tesseract-data-eng
 pacman tesseract-data-ind
 pacman zip
 pacman unzip
+pacman bluez
+pacman bluez-utils
 
 # ── Screenshot & Wallpaper
 pacman swaybg

@@ -78,6 +78,7 @@ _G.kbBrightDown = "XF86MonBrightnessDown"
 _G.kbLauncher = _G.mainMod .. " + D"
 _G.kbPower = _G.mainMod .. " + P"
 _G.kbAnnotation = _G.mainMod .. " + CTRL + P"
+_G.kbSetting = _G.mainMod .. " + S"
 
 _G.wsGrid  = { cols = 5, rows = 5 }
 _G.wsStart = 13

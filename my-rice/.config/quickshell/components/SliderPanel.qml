@@ -157,7 +157,8 @@ PanelWindow {
 
                     Text {
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: -18 }
-                        text: "🧪"; font.pixelSize: 11
+                        text: "🕪"; font.pixelSize: 11
+                        color: "#ffffff"
                     }
 
                     Rectangle {
@@ -183,7 +184,8 @@ PanelWindow {
                             }
 
                             Repeater {
-                                model: 5
+                                model: sliderPanel.simple ? 0 : 5
+
                                 Item {
                                     id: bubble
                                     x: 4 + index * 4 + Math.random() * 8
@@ -194,12 +196,14 @@ PanelWindow {
                                     SequentialAnimation on y {
                                         loops: Animation.Infinite
                                         running: !sliderPanel.simple
+
                                         NumberAnimation {
                                             from: bubble.startY
                                             to: -bubble.height
                                             duration: 1500 + index * 400
                                             easing.type: Easing.InQuad
                                         }
+
                                         PauseAnimation { duration: 200 + index * 300 }
                                     }
 
@@ -214,24 +218,39 @@ PanelWindow {
                             }
 
                             Canvas {
-                                anchors { top: parent.top; left: parent.left; right: parent.right }
+                                anchors {
+                                    top: parent.top
+                                    left: parent.left
+                                    right: parent.right
+                                }
+
                                 height: 8
+                                visible: !sliderPanel.simple
+
                                 property real phase: 0
+
                                 NumberAnimation on phase {
                                     running: !sliderPanel.simple
-                                    from: 0; to: Math.PI * 2
-                                    duration: 1500; loops: Animation.Infinite
+                                    from: 0
+                                    to: Math.PI * 2
+                                    duration: 1500
+                                    loops: Animation.Infinite
                                 }
+
                                 onPhaseChanged: requestPaint()
+
                                 onPaint: {
                                     var ctx = getContext("2d")
                                     ctx.clearRect(0, 0, width, height)
+
                                     ctx.fillStyle = "rgba(100,180,255,0.4)"
                                     ctx.beginPath()
                                     ctx.moveTo(0, height)
+
                                     for (var x = 0; x <= width; x++) {
                                         ctx.lineTo(x, Math.sin(x * 0.4 + phase) * 2 + 4)
                                     }
+
                                     ctx.lineTo(width, height)
                                     ctx.closePath()
                                     ctx.fill()
@@ -274,7 +293,8 @@ PanelWindow {
 
                     Text {
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: -18 }
-                        text: "⚗️"; font.pixelSize: 11
+                        text: "☀︎"; font.pixelSize: 11
+                        color: "#ffffff"
                     }
 
                     Rectangle {

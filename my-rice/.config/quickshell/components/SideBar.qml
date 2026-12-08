@@ -308,13 +308,13 @@ PanelWindow {
         property bool initialLoad: true
         property bool isCharging: false
         property color surgeColor: '#90f4ff'
-        property bool simple: false
+        property bool simple: sideBar.featureStates.animation === false
 
         property bool triggerLightning: false
         Timer {
             id: lightningGlitchTimer
             interval: Math.random() * 800 + 200
-            running: batteryPill.isCharging
+            running: batteryPill.isCharging && !batteryPill.simple
             repeat: true
             onTriggered: {
                 batteryPill.triggerLightning = Math.random() > 0.4
@@ -339,6 +339,16 @@ PanelWindow {
                 batteryPill.isCharging = parseInt(chargingFile.text()) === 1
             }
             Component.onCompleted: reload()
+        }
+
+        onSimpleChanged: {
+            if (simple) {
+                triggerLightning = false
+                lightningGlitchTimer.stop()
+                lightningResetTimer.stop()
+            }
+
+            waveCanvas.requestPaint()
         }
 
         Timer {
@@ -374,8 +384,11 @@ PanelWindow {
                 : Colors.batteryOk
 
                 Behavior on fillHeight {
-                    enabled: !batteryPill.initialLoad
-                    NumberAnimation { duration: 600; easing.type: Easing.OutQuart }
+                    enabled: !batteryPill.simple && !batteryPill.initialLoad
+                    NumberAnimation {
+                        duration: 600
+                        easing.type: Easing.OutQuart
+                    }
                 }
 
             onPaint: {

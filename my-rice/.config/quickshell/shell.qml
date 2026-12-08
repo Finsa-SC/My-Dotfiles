@@ -21,6 +21,7 @@ ShellRoot {
     property bool expandEnabled: true
     property bool splashEnabled: true
     property bool processTriggerEffectsEnabled: true
+    property bool animationEnabled: true
     property bool panelExpanded: false
 
     // ─────────────────────────────────────
@@ -44,7 +45,8 @@ ShellRoot {
                     'environment=true' \
                     'expand=true' \
                     'splash=true' \
-                    'processTriggerEffects=true'
+                    'processTriggerEffects=true' \
+                    'animation=true'
             fi
 
             echo '__CONFIG_LOADED__'
@@ -99,6 +101,10 @@ ShellRoot {
                     case "processTriggerEffects":
                         root.processTriggerEffectsEnabled = value
                         break
+
+                    case "animation":
+                        root.animationEnabled = value
+                        break
                 }
             }
         }
@@ -124,6 +130,7 @@ ShellRoot {
                     "expand=$6" \
                     "splash=$7" \
                     "processTriggerEffects=$8" \
+                    "animation=$9" \
                     > "$HOME/.config/quickshell/local/features.conf"
             `,
             "bash",
@@ -134,7 +141,8 @@ ShellRoot {
             root.environmentEnabled ? "true" : "false",
             root.expandEnabled ? "true" : "false",
             root.splashEnabled ? "true" : "false",
-            root.processTriggerEffectsEnabled ? "true" : "false"
+            root.processTriggerEffectsEnabled ? "true" : "false",
+            root.animationEnabled ? "true" : "false"
         ]
 
         running: false
@@ -191,6 +199,10 @@ ShellRoot {
                 root.processTriggerEffectsEnabled = enabled
                 break
 
+            case "animation":
+                root.animationEnabled = enabled
+                break
+
             default:
                 return
         }
@@ -243,7 +255,8 @@ ShellRoot {
             environment: root.environmentEnabled,
             expand: root.expandEnabled,
             splash: root.splashEnabled,
-            processTriggerEffects: root.processTriggerEffectsEnabled
+            processTriggerEffects: root.processTriggerEffectsEnabled,
+            animation: root.animationEnabled
         })
 
         onFeatureToggled: (key, enabled) => {
@@ -279,7 +292,7 @@ ShellRoot {
 
         panelExpanded: root.panelExpanded
         expandEnabled: root.expandEnabled
-        simple: false
+        simple: !root.animationEnabled
 
         onExpandRequested: {
             root.panelExpanded = true

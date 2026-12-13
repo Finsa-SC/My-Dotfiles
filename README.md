@@ -8,7 +8,7 @@ This project started as a personal environment for penetration testing and every
 
 The configuration is designed to be modular, customizable, and reproducible through an installation script.
 
-> **Current version:** 1.5.0
+> **Current version:** 1.6.0
 > **Platform:** Arch Linux  
 > **Window manager:** Hyprland  
 > **Desktop shell:** Quickshell  
@@ -489,7 +489,7 @@ Some useful locations:
 
 ## Project Status
 
-This project is currently at version **1.5.0**.
+This project is currently at version **1.6.0**.
 
 The main desktop environment and its core features are considered complete for the current stage. Future changes will focus on maintenance, refinements, improvements, and additional functionality when needed.
 

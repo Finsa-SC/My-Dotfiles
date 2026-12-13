@@ -8,7 +8,7 @@ This project started as a personal environment for penetration testing and every
 
 The configuration is designed to be modular, customizable, and reproducible through an installation script.
 
-> **Current version:** 1.6.0
+> **Current version:** 1.7.0
 > **Platform:** Arch Linux  
 > **Window manager:** Hyprland  
 > **Desktop shell:** Quickshell  
@@ -141,7 +141,7 @@ The configuration includes shortcuts for:
 | Toggle floating | `Super + Space` |
 | Fullscreen | `Super + F` |
 | Toggle special workspace | `Super + S` |
-| Application drawer | `Super + D` |
+| Application drawer | `Super Left` |
 | Change wallpaper | `Super + W` |
 | Clipboard history | `Super + V` |
 | Lock screen | `Super + L` |
@@ -272,7 +272,7 @@ The dashboard supports configurable monitoring intervals and provides informatio
 The application drawer can be opened using:
 
 ```text
-Super + D
+Super Left
 ```
 
 It displays installed applications and includes a search feature for quickly finding applications.
@@ -489,7 +489,7 @@ Some useful locations:
 
 ## Project Status
 
-This project is currently at version **1.6.0**.
+This project is currently at version **7.0**.
 
 The main desktop environment and its core features are considered complete for the current stage. Future changes will focus on maintenance, refinements, improvements, and additional functionality when needed.
 

@@ -162,3 +162,31 @@ setup_cursor() {
         hyprctl setcursor "$cursor_name" "$cursor_size" >/dev/null 2>&1 || true
     fi
 }
+
+# ── Setup Quickshell lockscreen PAM
+setup_qs_lock() {
+    section "Setting up Quickshell lockscreen PAM"
+
+    local pam_file="/etc/pam.d/qs-lock"
+    local pam_config
+
+    # Quickshell PamContext currently uses the auth stack.
+    pam_config=$(cat <<'EOF'
+#%PAM-1.0
+auth required pam_unix.so
+EOF
+)
+
+    if [ -f "$pam_file" ] && [ "$(sudo cat "$pam_file")" = "$pam_config" ]; then
+        info "PAM configuration already up to date"
+        return
+    fi
+
+    if ! printf '%s\n' "$pam_config" | sudo tee "$pam_file" > /dev/null; then
+        warn "Failed to create PAM configuration"
+        return
+    fi
+
+    sudo chmod 644 "$pam_file"
+    success "PAM configuration created → $pam_file"
+}

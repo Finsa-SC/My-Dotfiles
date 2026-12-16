@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
+import Quickshell.Services.Pam
 import QtQuick.Effects
 
 PanelWindow {
@@ -15,8 +16,6 @@ PanelWindow {
     readonly property string username:         "SilenceSuzuka"
     readonly property string avatarPath:       Quickshell.env("HOME") + "/.config/assets/silence-suzuka.png"
     readonly property string screenshotPath:   "/tmp/qs-lockscreen-bg.png"
-
-    readonly property string passwordFilePath: Quickshell.env("HOME") + "/.config/qs-lock/lockscreen.conf"
 
     // ╔══════════════════════════════════════════════════════════════════╗
     // ║  LAYOUT                                                          ║
@@ -32,7 +31,6 @@ PanelWindow {
     // ════════════════════════════════════════════════════════════════════
 
     property int animPhase: 0
-    property string correctPassword: ""
     property int wrongAttempts: 0
 
     anchors { left: true; right: true; top: true; bottom: true }
@@ -195,16 +193,15 @@ PanelWindow {
                         onFocusChanged: if (focus) forceActiveFocus()
 
                         Keys.onReturnPressed: {
-                            console.log("ENTER PRESSED. animPhase:", root.animPhase, "| typed:", pwInput.text, "| correct:", root.correctPassword, "| activeFocus:", pwInput.activeFocus)
+                            if (pwInput.text.length === 0 || pam.active)
+                                return
 
-                            if (root.correctPassword !== "" && pwInput.text === root.correctPassword) {
-                                feedbackText.text = "Unlocking..."
-                                feedbackText.color = "#80ffffff"
-                                handoffTimer.restart()
-                            } else {
-                                feedbackText.text = "Incorrect password"
+                            feedbackText.text = "Authenticating..."
+                            feedbackText.color = "#80ffffff"
+
+                            if (!pam.start()) {
+                                feedbackText.text = "Unable to start authentication"
                                 feedbackText.color = "#ff6b6b"
-                                root.wrongAttempts++
                                 pwInput.text = ""
                             }
                         }
@@ -244,24 +241,33 @@ PanelWindow {
         onTriggered: Qt.quit()
     }
 
-    FileView {
-        id: passwordFile
-        path: root.passwordFilePath
-        onLoaded: {
-            console.log("FileView loaded, path:", root.passwordFilePath)
-            console.log("Raw content:", text())
-            var lines = text().split("\n")
-            for (var i = 0; i < lines.length; i++) {
-                var line = lines[i].trim()
-                if (line.indexOf("password=") === 0) {
-                    root.correctPassword = line.substring("password=".length)
-                    console.log("Password loaded, length:", root.correctPassword.length)
-                    break
-                }
+    PamContext {
+        id: pam
+
+        config: "qs-lock"
+
+        onPamMessage: {
+            if (responseRequired) {
+                pam.respond(pwInput.text)
+                pwInput.text = ""
             }
         }
-        onLoadFailed: function(error) {
-            console.log("FileView FAILED to load:", error)
+
+        onCompleted: result => {
+            if (result === PamResult.Success) {
+                feedbackText.text = "Unlocking..."
+                feedbackText.color = "#80ffffff"
+                handoffTimer.restart()
+            } else {
+                feedbackText.text = result === PamResult.MaxTries
+                    ? "Maximum authentication attempts reached"
+                    : "Incorrect password"
+
+                feedbackText.color = "#ff6b6b"
+                root.wrongAttempts++
+                pwInput.text = ""
+                pwInput.forceActiveFocus()
+            }
         }
     }
 

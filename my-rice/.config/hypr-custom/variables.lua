@@ -75,7 +75,7 @@ _G.kbBrightUp   = "XF86MonBrightnessUp"
 _G.kbBrightDown = "XF86MonBrightnessDown"
 
 -- Keybinds: Quickshell
-_G.kbLauncher = _G.mainMod .. " + D"
+_G.kbLauncher = _G.mainMod .. " + SUPER_L"
 _G.kbPower = _G.mainMod .. " + P"
 _G.kbAnnotation = _G.mainMod .. " + CTRL + P"
 _G.kbSetting = _G.mainMod .. " + S"

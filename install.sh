@@ -25,6 +25,7 @@ run_system() {
     setup_sandbox_image
     setup_sudoers
     setup_cursor
+    setup_qs_lock
 }
 
 case "${1:-all}" in

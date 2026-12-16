@@ -32,6 +32,27 @@ setup_sddm() {
 setup_sudoers() {
     section "Setting up sudoers"
 
+    echo -e "${YELLOW}This will modify sudoers configuration.${NC}"
+    echo "It allows the following commands to run without a password:"
+    echo "  - systemctl hibernate"
+    echo "  - systemctl suspend"
+    echo
+    echo "Some Utilities features may not work properly if this is disabled."
+    echo
+
+    local answer
+    read -r -p "Do you want to configure sudoers? [y/N]: " answer
+
+    case "${answer,,}" in
+        y|yes)
+            ;;
+        *)
+            warn "Skipping sudoers configuration"
+            warn "Some Utilities features may not work properly"
+            return 0
+            ;;
+    esac
+
     local user="${SUDO_USER:-$USER}"
     local rules=(
         "$user ALL=(ALL) NOPASSWD: /usr/bin/systemctl hibernate"
@@ -40,8 +61,16 @@ setup_sudoers() {
 
     local sudoers_file="/etc/sudoers.d/my-rice"
 
-    printf '%s\n' "${rules[@]}" | sudo tee "$sudoers_file" > /dev/null
-    sudo chmod 440 "$sudoers_file"
+    if ! printf '%s\n' "${rules[@]}" | sudo tee "$sudoers_file" > /dev/null; then
+        error "Failed to write sudoers configuration"
+        return 1
+    fi
+
+    if ! sudo chmod 440 "$sudoers_file"; then
+        error "Failed to set sudoers permissions"
+        return 1
+    fi
+
     success "sudoers → $sudoers_file"
 }
 

@@ -198,9 +198,48 @@ if status is-interactive
         set m_red (set_color fc9b99 --bold)
         set m_muted (set_color baa7a6)
 
-        # 1. LEFT ANCHOR
-        echo -n ╭$arrow_start""$green"  Silen"$arrow_g""$white"ce"$arrow_w""$orange"Suzuka"$arrow_o""$reset
+                
+        # 1. LEFT ANCHOR — Dynamic Username + UID
+        set -l login_name (id -un)
+        set -l login_uid (id -u)
 
+        # Split username by special characters
+        set -l name_parts (string split ' ' -- (string replace -ra '[^[:alnum:]]+' ' ' -- "$login_name"))
+        set -a name_parts "$login_uid"
+
+        # Original Wonder Acute palette
+        set -l segment_bgs 7577f5 f4f3f0 ebaac0
+        set -l segment_fgs 1a1a2e 1a1a2e 1a1a2e
+
+        # Opening arrow
+        echo -n ╭$arrow_start""
+
+        set -l segment_count (count $name_parts)
+
+        for i in (seq $segment_count)
+            set -l part "$name_parts[$i]"
+            set -l palette_index (math "($i - 1) % 3 + 1")
+
+            set -l bg $segment_bgs[$palette_index]
+            set -l fg $segment_fgs[$palette_index]
+
+            # Segment body
+            echo -n (set_color --background $bg $fg)" "$part
+
+            # Separator: foreground = current background
+            if test $i -lt $segment_count
+                set -l next_index (math "$i % 3 + 1")
+                set -l next_bg $segment_bgs[$next_index]
+
+                echo -n (set_color $bg --background $next_bg)""
+            else
+                echo -n (set_color $bg --background normal)""
+            end
+        end
+
+        echo -n $reset
+
+        
         # 2. PATH
         set -l max_path_len 20
         set -l current_path (prompt_pwd)

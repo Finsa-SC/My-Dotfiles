@@ -2,7 +2,7 @@
 _G.terminal       = "kitty"
 _G.browser        = "zen-browser"
 _G.secondBrowser  = "brave"
-_G.fileManager    = "dolphin"
+_G.fileManager    = "luciole"
 _G.editor         = "code"
 _G.secondEditor   = "pycharm"
 _G.systemMonitor  = "btop"

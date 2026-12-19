@@ -54,12 +54,46 @@ end, { repeating = false })
 hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
--- Directional navigation
+-- Screen Magnifier
+local MIN_ZOOM = 1.0
+local MAX_ZOOM = 5.0
+local ZOOM_STEP = 1.0
+
+local function setZoom(value)
+    local zoom = math.max(MIN_ZOOM, math.min(value, MAX_ZOOM))
+
+    hl.config({
+        cursor = {
+            zoom_factor = zoom
+        }
+    })
+end
+
+local function adjustZoom(offset)
+    local current = hl.get_config("cursor.zoom_factor")
+    setZoom(current + offset)
+end
+
+hl.bind(mainMod .. " + up", function()
+    adjustZoom(ZOOM_STEP)
+end, { repeating = true })
+
+hl.bind(mainMod .. " + down", function()
+    adjustZoom(-ZOOM_STEP)
+end, { repeating = true })
+
+hl.bind(mainMod .. " + left", function()
+    setZoom(MIN_ZOOM)
+end, { repeating = false })
+
+hl.bind(mainMod .. " + right", function()
+    setZoom(MAX_ZOOM)
+end, { repeating = false })
+
+-- Window movement
 for _, d in ipairs(dirs) do
-  hl.bind(mainMod .. " + " .. d.key,
-    hl.dsp.focus({ direction = d.dir }))
-  hl.bind(mainMod .. " + SHIFT + " .. d.key,
-    hl.dsp.window.move({ direction = d.dir }))
+    hl.bind(mainMod .. " + SHIFT + " .. d.key,
+        hl.dsp.window.move({ direction = d.dir }))
 end
 
 -- Resize

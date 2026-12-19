@@ -98,7 +98,7 @@ pacman papirus-icon-theme
 
 # ── Media
 pacman mpv
-pacman dolphin
+yay luciole-git
 pacman yt-dlp
 pacman nsxiv
 

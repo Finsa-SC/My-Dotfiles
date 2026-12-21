@@ -15,7 +15,7 @@ PanelWindow {
     exclusiveZone: 0
     implicitWidth: Quickshell.screens[0].width * 0.3 + 333
     color: "transparent"
-    visible: false
+    visible: !State.expoMode && false
 
     WlrLayershell.keyboardFocus: visible
         ? WlrKeyboardFocus.OnDemand

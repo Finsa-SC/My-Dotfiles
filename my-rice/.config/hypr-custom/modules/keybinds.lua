@@ -54,13 +54,29 @@ end, { repeating = false })
 hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
+-- Directional Navigation
+for _, d in ipairs(dirs) do
+    -- Focus window
+    hl.bind(mainMod .. " + " .. d.key,
+        hl.dsp.focus({ direction = d.dir }))
+
+    -- Move window
+    hl.bind(mainMod .. " + SHIFT + " .. d.key,
+        hl.dsp.window.move({ direction = d.dir }))
+end
+
 -- Screen Magnifier
 local MIN_ZOOM = 1.0
 local MAX_ZOOM = 5.0
 local ZOOM_STEP = 1.0
 
-local function setZoom(value)
-    local zoom = math.max(MIN_ZOOM, math.min(value, MAX_ZOOM))
+local function adjustZoom(offset)
+    local current = hl.get_config("cursor.zoom_factor")
+
+    local zoom = math.max(
+        MIN_ZOOM,
+        math.min(current + offset, MAX_ZOOM)
+    )
 
     hl.config({
         cursor = {
@@ -69,32 +85,15 @@ local function setZoom(value)
     })
 end
 
-local function adjustZoom(offset)
-    local current = hl.get_config("cursor.zoom_factor")
-    setZoom(current + offset)
-end
-
-hl.bind(mainMod .. " + up", function()
+-- Zoom In
+hl.bind(mainMod .. " + Z", function()
     adjustZoom(ZOOM_STEP)
-end, { repeating = true })
+end, { repeating = false })
 
-hl.bind(mainMod .. " + down", function()
+-- Zoom Out
+hl.bind(mainMod .. " + SHIFT + Z", function()
     adjustZoom(-ZOOM_STEP)
-end, { repeating = true })
-
-hl.bind(mainMod .. " + left", function()
-    setZoom(MIN_ZOOM)
 end, { repeating = false })
-
-hl.bind(mainMod .. " + right", function()
-    setZoom(MAX_ZOOM)
-end, { repeating = false })
-
--- Window movement
-for _, d in ipairs(dirs) do
-    hl.bind(mainMod .. " + SHIFT + " .. d.key,
-        hl.dsp.window.move({ direction = d.dir }))
-end
 
 -- Resize
 hl.bind(mainMod .. " + ALT + left",  hl.dsp.window.resize({ x = -20, y = 0, relative = true }))
@@ -234,3 +233,41 @@ hl.bind(kbLauncher, hl.dsp.exec_cmd(
 -- Security
 hl.bind(kbDebianSandbox, hl.dsp.exec_cmd("kitty --title='Sandbox' $HOME/.config/scripts/debian-sandbox.sh"))
 hl.bind(kbArchSandbox, hl.dsp.exec_cmd("kitty --title='Sandbox' $HOME/.config/scripts/arch-sandbox.sh"))
+
+hl.bind("SUPER + TAB", function()
+    hl.exec_cmd("qs ipc call expo toggle")
+    hl.plugin.hyprexpo.expo("toggle")
+end, { repeating = false })
+
+hl.define_submap("hyprexpo", function()
+
+    -- Navigation
+    hl.bind("left", function()
+        hl.plugin.hyprexpo.kb_focus("left")
+    end)
+
+    hl.bind("right", function()
+        hl.plugin.hyprexpo.kb_focus("right")
+    end)
+
+    hl.bind("up", function()
+        hl.plugin.hyprexpo.kb_focus("up")
+    end)
+
+    hl.bind("down", function()
+        hl.plugin.hyprexpo.kb_focus("down")
+    end)
+
+    -- Confirm selection
+    hl.bind("return", function()
+        hl.plugin.hyprexpo.kb_confirm()
+        hl.exec_cmd("qs ipc call expo setMode false")
+    end)
+
+    -- Cancel overview
+    hl.bind("escape", function()
+        hl.plugin.hyprexpo.expo("cancel")
+        hl.exec_cmd("qs ipc call expo setMode false")
+    end)
+
+end)

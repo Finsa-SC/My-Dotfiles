@@ -3,9 +3,24 @@ import Quickshell.Io
 import QtQuick
 import "./components"
 import "components/annotation"
+import "./theme" as Theme
 
 ShellRoot {
     id: root
+
+    IpcHandler {
+        target: "expo"
+
+        function setMode(enabled: bool): void {
+            Theme.State.expoMode = enabled
+            console.log("[EXPO IPC] setMode:", enabled)
+        }
+
+        function toggle(): void {
+            Theme.State.expoMode = !Theme.State.expoMode
+            console.log("[EXPO IPC] toggle:", Theme.State.expoMode)
+        }
+    }
 
     // ─────────────────────────────────────
     // Feature states
@@ -556,6 +571,32 @@ ShellRoot {
             } else {
                 annotation.visible = true
             }
+        }
+    }
+
+
+    // ─────────────────────────────────────
+    // Workspace overview
+    // ─────────────────────────────────────
+
+    Loader {
+        id: workspaceOverviewLoader
+
+        active: root.configLoaded
+
+        sourceComponent: Component {
+            WorkspaceOverview {
+                id: workspaceOverview
+            }
+        }
+    }
+
+    IpcHandler {
+        target: "workspaceOverview"
+
+        function toggle(): void {
+            if (!workspaceOverviewLoader.item) return
+            workspaceOverviewLoader.item.toggle()
         }
     }
 }

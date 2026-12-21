@@ -8,7 +8,7 @@ This project started as a personal environment for penetration testing and every
 
 The configuration is designed to be modular, customizable, and reproducible through an installation script.
 
-> **Current version:** 1.7.0
+> **Current version:** 1.8.0
 > **Platform:** Arch Linux  
 > **Window manager:** Hyprland  
 > **Desktop shell:** Quickshell  

@@ -26,6 +26,7 @@ run_system() {
     setup_sudoers
     setup_cursor
     setup_qs_lock
+    setup_hyprexpo
 }
 
 case "${1:-all}" in

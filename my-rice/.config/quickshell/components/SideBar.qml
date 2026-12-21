@@ -4,7 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import QtQuick
 import QtQuick.Layouts
-import "../theme"
+import "../theme" as Theme
 import "../components"
 
 PanelWindow {
@@ -20,6 +20,16 @@ PanelWindow {
         top: true
         left: true
         bottom: true
+    }
+
+    visible: !Theme.State.expoMode
+
+    Component.onCompleted: {
+        console.log("[SIDEBAR] Loaded. Expo mode:", Theme.State.expoMode)
+    }
+
+    onVisibleChanged: {
+        console.log("[SIDEBAR] Visible:", visible, "| Expo mode:", Theme.State.expoMode)
     }
 
     implicitWidth: 46
@@ -47,8 +57,8 @@ PanelWindow {
         anchors.topMargin: 16
         width: 38; height: 38
         radius: 10
-        color: Colors.panelBg
-        border.color: Colors.panelBorder
+        color: Theme.Colors.panelBg
+        border.color: Theme.Colors.panelBorder
         border.width: 1
 
         Item {
@@ -63,7 +73,7 @@ PanelWindow {
             Rectangle {
                 anchors.centerIn: parent
                 width: 8; height: 8; radius: 2
-                color: Colors.wsActive
+                color: Theme.Colors.wsActive
             }
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -71,7 +81,7 @@ PanelWindow {
                 width: 6; height: 6; radius: 2
                 color: {
                     if (!Hyprland.focusedWorkspace) return "transparent"
-                    return Hyprland.focusedWorkspace.id > 5 ? Colors.wsBg : "transparent"
+                    return Hyprland.focusedWorkspace.id > 5 ? Theme.Colors.wsBg : "transparent"
                 }
             }
             Rectangle {
@@ -80,7 +90,7 @@ PanelWindow {
                 width: 6; height: 6; radius: 2
                 color: {
                     if (!Hyprland.focusedWorkspace) return "transparent"
-                    return Hyprland.focusedWorkspace.id <= 20 ? Colors.wsBg : "transparent"
+                    return Hyprland.focusedWorkspace.id <= 20 ? Theme.Colors.wsBg : "transparent"
                 }
             }
             Rectangle {
@@ -89,7 +99,7 @@ PanelWindow {
                 width: 6; height: 6; radius: 2
                 color: {
                     if (!Hyprland.focusedWorkspace) return "transparent"
-                    return (Hyprland.focusedWorkspace.id - 1) % 5 !== 0 ? Colors.wsBg : "transparent"
+                    return (Hyprland.focusedWorkspace.id - 1) % 5 !== 0 ? Theme.Colors.wsBg : "transparent"
                 }
             }
             Rectangle {
@@ -98,7 +108,7 @@ PanelWindow {
                 width: 6; height: 6; radius: 2
                 color: {
                     if (!Hyprland.focusedWorkspace) return "transparent"
-                    return Hyprland.focusedWorkspace.id % 5 !== 0 ? Colors.wsBg : "transparent"
+                    return Hyprland.focusedWorkspace.id % 5 !== 0 ? Theme.Colors.wsBg : "transparent"
                 }
             }
         }
@@ -113,8 +123,8 @@ PanelWindow {
         anchors.topMargin: 8
         width: 38; height: 38
         radius: 12
-        color: Colors.panelBg
-        border.color: Colors.panelBorder
+        color: Theme.Colors.panelBg
+        border.color: Theme.Colors.panelBorder
         border.width: 1
 
 
@@ -151,8 +161,8 @@ PanelWindow {
         anchors.topMargin: 8
         width: 38; height: 72
         radius: 12
-        color: Colors.panelBg
-        border.color: Colors.panelBorder
+        color: Theme.Colors.panelBg
+        border.color: Theme.Colors.panelBorder
         border.width: 1
 
         Column {
@@ -163,19 +173,19 @@ PanelWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatTime(sideBar.now, "HH")
                 font.pixelSize: 13; font.bold: true
-                color: Colors.textPrimary
+                color: Theme.Colors.textPrimary
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatTime(sideBar.now, "mm")
                 font.pixelSize: 13; font.bold: true
-                color: Colors.textPrimary
+                color: Theme.Colors.textPrimary
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatDate(sideBar.now, "ddd")
                 font.pixelSize: 9
-                color: Colors.textSecondary
+                color: Theme.Colors.textSecondary
             }
         }
 
@@ -200,12 +210,12 @@ PanelWindow {
         radius: 12
 
         color: utilitiesMouse.containsMouse
-            ? Colors.accentDim
-            : Colors.panelBg
+            ? Theme.Colors.accentDim
+            : Theme.Colors.panelBg
 
         border.color: utilitiesMouse.containsMouse
-            ? Colors.accent
-            : Colors.panelBorder
+            ? Theme.Colors.accent
+            : Theme.Colors.panelBorder
         border.width: 1
 
         Behavior on color {
@@ -220,7 +230,7 @@ PanelWindow {
             anchors.centerIn: parent
             text: "󰒓"
             font.pixelSize: 19
-            color: Colors.textPrimary
+            color: Theme.Colors.textPrimary
         }
 
         MouseArea {
@@ -256,8 +266,8 @@ PanelWindow {
         width: 38
         height: 38
         radius: 12
-        color: Colors.panelBg
-        border.color: Colors.panelBorder
+        color: Theme.Colors.panelBg
+        border.color: Theme.Colors.panelBorder
         border.width: 1
         opacity: sideBar.configLoaded ? 1.0 : 0.45
 
@@ -265,7 +275,7 @@ PanelWindow {
             anchors.centerIn: parent
             text: "⚙"
             font.pixelSize: 19
-            color: Colors.textPrimary
+            color: Theme.Colors.textPrimary
         }
 
         MouseArea {
@@ -300,8 +310,8 @@ PanelWindow {
         width: 38
         height: 100
         radius: 12
-        color: Colors.panelBg
-        border.color: Colors.panelBorder
+        color: Theme.Colors.panelBg
+        border.color: Theme.Colors.panelBorder
         border.width: 1
         layer.enabled: true
 
@@ -379,9 +389,9 @@ PanelWindow {
 
             property real fillHeight: batteryPill.height * (sideBar.batteryLevel / 100)
             property color fillColor: batteryPill.isCharging ? "#8aadf4"
-                : sideBar.batteryLevel < 20 ? Colors.batteryLow
+                : sideBar.batteryLevel < 20 ? Theme.Colors.batteryLow
                 : sideBar.batteryLevel < 50 ? "#eed49f"
-                : Colors.batteryOk
+                : Theme.Colors.batteryOk
 
                 Behavior on fillHeight {
                     enabled: !batteryPill.simple && !batteryPill.initialLoad
@@ -539,7 +549,7 @@ PanelWindow {
             text: sideBar.batteryLevel + "%"
             font.pixelSize: 9
             font.bold: true
-            color: Colors.textPrimary
+            color: Theme.Colors.textPrimary
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.5)
             z: 10
@@ -556,15 +566,15 @@ PanelWindow {
         anchors.bottomMargin: 16
         width: 38; height: 38
         radius: 12
-        color: Colors.panelBg
-        border.color: Colors.panelBorder
+        color: Theme.Colors.panelBg
+        border.color: Theme.Colors.panelBorder
         border.width: 1
 
         Text {
             anchors.centerIn: parent
             text: "⏻"
             font.pixelSize: 16
-            color: Colors.textPrimary
+            color: Theme.Colors.textPrimary
         }
 
         MouseArea {
@@ -602,8 +612,8 @@ PanelWindow {
         Rectangle {
             anchors.fill: parent
             radius: 12
-            color: Colors.panelBg
-            border.color: Colors.panelBorder
+            color: Theme.Colors.panelBg
+            border.color: Theme.Colors.panelBorder
             border.width: 1
 
             GridLayout {
@@ -619,10 +629,10 @@ PanelWindow {
                         Layout.fillHeight: true
                         radius: 3
                         color: {
-                            if (!Hyprland.focusedWorkspace) return Colors.wsBg
+                            if (!Hyprland.focusedWorkspace) return Theme.Colors.wsBg
                             if (index + 1 === Hyprland.focusedWorkspace.id)
-                                return Colors.wsActive
-                            return Colors.wsBg
+                                return Theme.Colors.wsActive
+                            return Theme.Colors.wsBg
                         }
                         Behavior on color {
                             ColorAnimation { duration: 200 }

@@ -7,12 +7,16 @@
 pacman git
 pacman base-devel
 pacman sddm
+pacman cmake
+pacman meson
+pacman cpio
 pacman sudo
 
 # ── Window Manager & Compositor
 aur quickshell
 pacman hyprland
 pacman hypridle
+pacman hyprpm
 pacman hyprlock
 pacman xdg-desktop-portal-hyprland
 pacman xdg-desktop-portal-gtk

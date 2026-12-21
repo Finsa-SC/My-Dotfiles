@@ -233,3 +233,41 @@ hl.bind(kbLauncher, hl.dsp.exec_cmd(
 -- Security
 hl.bind(kbDebianSandbox, hl.dsp.exec_cmd("kitty --title='Sandbox' $HOME/.config/scripts/debian-sandbox.sh"))
 hl.bind(kbArchSandbox, hl.dsp.exec_cmd("kitty --title='Sandbox' $HOME/.config/scripts/arch-sandbox.sh"))
+
+hl.bind("SUPER + TAB", function()
+    hl.exec_cmd("qs ipc call expo toggle")
+    hl.plugin.hyprexpo.expo("toggle")
+end, { repeating = false })
+
+hl.define_submap("hyprexpo", function()
+
+    -- Navigation
+    hl.bind("left", function()
+        hl.plugin.hyprexpo.kb_focus("left")
+    end)
+
+    hl.bind("right", function()
+        hl.plugin.hyprexpo.kb_focus("right")
+    end)
+
+    hl.bind("up", function()
+        hl.plugin.hyprexpo.kb_focus("up")
+    end)
+
+    hl.bind("down", function()
+        hl.plugin.hyprexpo.kb_focus("down")
+    end)
+
+    -- Confirm selection
+    hl.bind("return", function()
+        hl.plugin.hyprexpo.kb_confirm()
+        hl.exec_cmd("qs ipc call expo setMode false")
+    end)
+
+    -- Cancel overview
+    hl.bind("escape", function()
+        hl.plugin.hyprexpo.expo("cancel")
+        hl.exec_cmd("qs ipc call expo setMode false")
+    end)
+
+end)

@@ -219,3 +219,24 @@ EOF
     sudo chmod 644 "$pam_file"
     success "PAM configuration created → $pam_file"
 }
+
+# ── Setup Hyprexpo
+setup_hyprexpo() {
+    info "Setting up Hyprexpo..."
+
+    local repo="https://github.com/sandwichfarm/hyprexpo"
+
+    if ! hyprpm list 2>/dev/null | grep -q "hyprexpo"; then
+        hyprpm add "$repo" || {
+            error "Failed to add Hyprexpo repository"
+            return 1
+        }
+    fi
+
+    hyprpm enable hyprexpo || {
+        error "Failed to enable Hyprexpo"
+        return 1
+    }
+
+    success "Hyprexpo installed and enabled"
+}

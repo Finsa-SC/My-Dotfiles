@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Wayland
 import QtQuick
 import Quickshell.Io
+import "../theme" as Theme
 
 PanelWindow {
     id: splash
@@ -21,7 +22,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     color: "transparent"
-    visible: true
+    visible: !Theme.State.expoMode
 
     // blok semua klik/scroll selagi splash tampil
     MouseArea {

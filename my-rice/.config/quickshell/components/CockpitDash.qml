@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
+import "../theme" as Theme
 
 PanelWindow {
     id: root
@@ -45,7 +46,7 @@ PanelWindow {
         _open ? close() : open()
     }
 
-    visible: everOpened
+    visible: !Theme.State.expoMode && everOpened
 
     // ---------------------------------------------------------------------
     // System data

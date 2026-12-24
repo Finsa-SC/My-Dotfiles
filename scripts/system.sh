@@ -227,7 +227,7 @@ setup_hyprexpo() {
     local repo="https://github.com/sandwichfarm/hyprexpo"
 
     if ! hyprpm list 2>/dev/null | grep -q "hyprexpo"; then
-        hyprpm add "$repo" || {
+        yes | hyprpm add "$repo" || {
             error "Failed to add Hyprexpo repository"
             return 1
         }
@@ -235,6 +235,11 @@ setup_hyprexpo() {
 
     hyprpm enable hyprexpo || {
         error "Failed to enable Hyprexpo"
+        return 1
+    }
+
+    hyprpm reload || {
+        error "Failed to reload Hyprland plugins"
         return 1
     }
 

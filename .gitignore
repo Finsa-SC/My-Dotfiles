@@ -57,3 +57,5 @@ my-rice/.config/hypr-custom/modules/_debug_test.lua
 my-rice/.config/hypr-custom/modules/_nav_debug.log
 my-rice/.config/quickshell/processes.d/*
 my-rice/.config/quickshell/local/*
+my-rice/.config/fish/conf.d/*
+!my-rice/.config/fish/conf.d/notify_broker.fish

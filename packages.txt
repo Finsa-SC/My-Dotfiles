@@ -86,6 +86,7 @@ pacman zip
 pacman unzip
 pacman bluez
 pacman bluez-utils
+pacman libnotify
 
 # ── Screenshot & Wallpaper
 pacman swaybg
